@@ -166,9 +166,6 @@ const EMRpage = () => {
   // Track if stimulus data has been completely plotted
   const stimulusDataComplete = useRef(false);
 
-  // Track if we need to save session on pause
-  const shouldSaveOnPause = useRef(false);
-
   // Track if session was saved due to CSV completion
   const sessionSavedDueToCSVComplete = useRef(false);
 
@@ -201,6 +198,7 @@ const EMRpage = () => {
       console.log("Stimulus is ON - starting new session");
       startNewStimulusSession();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.stimulus_type, settings.shape, settings.speed, centerFocus]);
 
   // Reset eye tracking start time and graph when meeting is joined or changed
@@ -318,6 +316,7 @@ const EMRpage = () => {
         webSocketConnected.current = false;
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const togglePause = () => {
@@ -701,6 +700,7 @@ const EMRpage = () => {
       sessionDataPoints.current = [];
       stimulusDataComplete.current = false;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centerFocus, settings.shape, settings.stimulus_type, selectedEye, settings.exam_mode, settings.speed]);
 
   // Process stimulus data - PAIR WITH EYE DATA
@@ -875,6 +875,7 @@ const EMRpage = () => {
     return () => {
       stopStimulusPlotting();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plottingEnabled, isPaused, currentSession, plottingData]);
 
   // Check plotting conditions for stimulus
@@ -919,14 +920,14 @@ const EMRpage = () => {
         "total points"
       );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     centerFocus,
     settings.stimulus_type,
     settings.shape,
-    csvDataLoaded.current,
     selectedEye,
     isPaused,
-    stimulusDataComplete.current,
+    plottingData.stimX.length,
   ]);
 
   // Load CSV data for stimulus
@@ -1483,15 +1484,16 @@ const EMRpage = () => {
                                       color: "rgba(0, 0, 0, 0.1)",
                                       drawBorder: true,
                                     },
-                                    min: -70,
-                                    max: 70,
+                                    min: -80,
+                                    max: 80,
                                     title: {
                                       display: true,
                                       text: "Position (X)",
                                       font: { weight: 'bold', size: 10 }
                                     },
                                     ticks: {
-                                      font: { weight: 'bold' }
+                                      font: { weight: 'bold' },
+                                      stepSize: 20,
                                     }
                                   },
                                 },
@@ -1575,7 +1577,8 @@ const EMRpage = () => {
                                       font: { weight: 'bold', size: 10 }
                                     },
                                     ticks: {
-                                      font: { weight: 'bold' }
+                                      font: { weight: 'bold' },
+                                      stepSize: 20,
                                     }
                                   },
                                 },

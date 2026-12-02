@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { AppointmentFormSubmit } from "../utils/auth";
 import { getAllAppointments } from "../utils/auth";
 import { getToken, createMeeting } from "../API";
-import { toast, ToastContainer } from "react-toastify";
+import { toast } from "react-toastify";
 import "react-datepicker/dist/react-datepicker.css";
 
 const AppointmentForm = ({ close, saveAppointment }) => {
@@ -48,17 +48,6 @@ const AppointmentForm = ({ close, saveAppointment }) => {
     if (isNaN(date.getTime())) return '';
     const options = { year: 'numeric', month: '2-digit', day: '2-digit' };
     return date.toLocaleDateString(undefined, options);
-  };
-
-  const formatTime = (time) => {
-    if (!time) return '';
-    const [hour, minute] = time.split(':') || [];
-    if (!hour || !minute) return '';
-    const hourNum = parseInt(hour, 10);
-    const isPM = hourNum >= 12;
-    const formattedHour = hourNum % 12 || 12;
-    const amPm = isPM ? 'PM' : 'AM';
-    return `${formattedHour}:${minute} ${amPm}`;
   };
 
   const generateAppointmentID = async () => {

@@ -308,8 +308,11 @@ const EMRReportpage = () => {
               }
             },
             y: {
-              min: chartType === "horizontal" ? -70 : -40,
-              max: chartType === "horizontal" ? 70 : 40,
+              min: chartType === "horizontal" ? -80 : -40,
+              max: chartType === "horizontal" ? 80 : 40,
+              ticks: {
+                stepSize: 20,
+              },
               title: {
                 display: true,
                 text: chartType === "horizontal" ? "Horizontal Position" : "Vertical Position",

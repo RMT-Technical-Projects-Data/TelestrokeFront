@@ -121,7 +121,7 @@ const buildSessionChart = (session) => {
   };
 };
 
-const chartOptions = (title, yLabel) => ({
+const chartOptions = (title, yLabel, { min, max, stepSize } = {}) => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false,
@@ -146,6 +146,9 @@ const chartOptions = (title, yLabel) => ({
       grid: { color: "rgba(148, 163, 184, 0.25)" },
     },
     y: {
+      min,
+      max,
+      ticks: stepSize ? { stepSize } : undefined,
       title: { display: true, text: yLabel, font: { size: 11 } },
       grid: { color: "rgba(148, 163, 184, 0.25)" },
     },
@@ -366,7 +369,8 @@ const EMRReportView = () => {
                               data={charts.horizontal}
                               options={chartOptions(
                                 `Horizontal Movement · Session ${index + 1}`,
-                                "Horizontal Position"
+                                "Horizontal Position",
+                                { min: -80, max: 80, stepSize: 20 }
                               )}
                             />
                           </div>
@@ -375,7 +379,8 @@ const EMRReportView = () => {
                               data={charts.vertical}
                               options={chartOptions(
                                 `Vertical Movement · Session ${index + 1}`,
-                                "Vertical Position"
+                                "Vertical Position",
+                                { min: -40, max: 40, stepSize: 20 }
                               )}
                             />
                           </div>

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import "react-toastify/ReactToastify.css";
-import { Mic, MicOff, Video, VideoOff } from "lucide-react";
+import { Mic, MicOff, Video } from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
 import "../App.css";
 
@@ -41,10 +41,8 @@ function VideoCall({
   const [joined, setJoined] = useState(false);
   const [joining, setJoining] = useState(false);
   const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(!isDoctor);
   const [peerIds, setPeerIds] = useState([]);
   const [endOpen, setEndOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
 
   const wsRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -258,6 +256,8 @@ function VideoCall({
         wsRef.current.send(JSON.stringify({ type: "leave" }));
         wsRef.current.close();
       }
+      // Intentionally read refs on unmount — peers/stream are set after join
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       peersRef.current.forEach(({ pc }) => pc.close());
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
@@ -269,14 +269,6 @@ function VideoCall({
     if (t) {
       t.enabled = !t.enabled;
       setMicOn(t.enabled);
-    }
-  };
-
-  const toggleCam = () => {
-    const t = localStreamRef.current?.getVideoTracks()[0];
-    if (t) {
-      t.enabled = !t.enabled;
-      setCamOn(t.enabled);
     }
   };
 
@@ -299,7 +291,6 @@ function VideoCall({
 
   const confirmLeave = () => {
     setEndOpen(false);
-    setLeaveOpen(false);
     setTimeout(() => leaveCall(), 200);
   };
 

@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { LogOut, AlertTriangle, X } from "lucide-react";
 
 const ConfirmModal = ({
@@ -15,7 +16,7 @@ const ConfirmModal = ({
 
   const Icon = icon === "logout" ? LogOut : AlertTriangle;
 
-  return (
+  return createPortal(
     <div className="ts-modal-backdrop" onClick={onClose}>
       <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
         <div className="ts-modal-head">
@@ -34,7 +35,7 @@ const ConfirmModal = ({
             </p>
           </div>
           <div className="ts-modal-actions">
-            <button type="button" className="ts-btn ts-btn-ghost" onClick={onClose}>
+            <button type="button" className="ts-btn ts-btn-ghost ts-modal-cancel" onClick={onClose}>
               Cancel
             </button>
             <button
@@ -47,7 +48,8 @@ const ConfirmModal = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

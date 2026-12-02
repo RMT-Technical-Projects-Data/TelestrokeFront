@@ -47,6 +47,7 @@ const MeetingPage = () => {
 
   useEffect(() => {
     if (doctor) refreshAppointments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctor]);
 
   const handleSubmit = async (e) => {

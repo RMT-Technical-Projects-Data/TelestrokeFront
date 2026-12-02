@@ -789,26 +789,35 @@ code {
   background: var(--ts-hover);
 }
 
-.ts-modal-actions .ts-btn-ghost {
-  color: #0f172a;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  font-weight: 700;
+.ts-modal-actions .ts-btn-ghost,
+.ts-modal-actions .ts-modal-cancel {
+  color: var(--ts-text);
+  background: var(--ts-surface);
+  border: 1px solid var(--ts-border);
+  font-weight: 600;
 }
 
-.ts-modal-actions .ts-btn-ghost:hover {
-  color: #0f172a;
-  background: #f1f5f9;
-  border-color: #94a3b8;
+.ts-modal-actions .ts-btn-ghost:hover,
+.ts-modal-actions .ts-modal-cancel:hover,
+.ts-modal-backdrop .ts-modal-actions .ts-btn-ghost:hover,
+.ts-modal-backdrop .ts-modal-actions .ts-modal-cancel:hover {
+  color: var(--ts-text);
+  background: var(--ts-surface-muted);
+  border: 1px solid var(--ts-border-strong);
+  font-weight: 600;
 }
 
-[data-theme="dark"] .ts-modal-actions .ts-btn-ghost {
+[data-theme="dark"] .ts-modal-actions .ts-btn-ghost,
+[data-theme="dark"] .ts-modal-actions .ts-modal-cancel {
   color: #f1f5f9;
   background: #151c2a;
   border-color: #3d4b63;
 }
 
-[data-theme="dark"] .ts-modal-actions .ts-btn-ghost:hover {
+[data-theme="dark"] .ts-modal-actions .ts-btn-ghost:hover,
+[data-theme="dark"] .ts-modal-actions .ts-modal-cancel:hover,
+[data-theme="dark"] .ts-modal-backdrop .ts-modal-actions .ts-btn-ghost:hover,
+[data-theme="dark"] .ts-modal-backdrop .ts-modal-actions .ts-modal-cancel:hover {
   color: #f1f5f9;
   background: #1e293b;
   border-color: #64748b;
