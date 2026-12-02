@@ -3,11 +3,15 @@ import { Link } from "react-router-dom";
 import { toast } from "react-toastify"; 
 import "react-toastify/dist/ReactToastify.css";
 import { FaTrash, FaEdit, FaChevronLeft, FaChevronRight, FaSort, FaSortUp, FaSortDown, FaPhoneAlt } from "react-icons/fa"; 
-import { Search } from "lucide-react"; 
+import { Clock, Search } from "lucide-react"; 
 import { deleteAppointment, UpdateAppointment, getAllAppointments, parseAppointmentList } from "../utils/auth";
 import {
+  formatAppointmentDate,
+  formatAppointmentTime,
   getAppointmentStatusBadgeClass,
   getAppointmentStatusLabel,
+  localTodayString,
+  toDateOnlyString,
 } from "../utils/appointmentStatus"; 
 
 const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 }) => {
@@ -54,14 +58,6 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
     loadAppointments();
   }, [reloadKey]);
 
-  const formatDate = (dateString) => {
-    if (!dateString) return '';
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return ''; 
-    const options = { year: 'numeric', month: '2-digit', day: '2-digit' };
-    return date.toLocaleDateString(undefined, options);
-  };
-
   const handleDelete = (appointment) => {
     setPatientToDelete(appointment);
     setIsDeleteModalOpen(true);
@@ -98,27 +94,16 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
     }
   };
 
-  const formatTime = (time) => {
-    if (!time) return '';
-    const [hour, minute] = time.split(':') || [];
-    if (!hour || !minute) return '';
-    const hourNum = parseInt(hour, 10);
-    const isPM = hourNum >= 12;
-    const formattedHour = hourNum % 12 || 12;
-    const amPm = isPM ? 'PM' : 'AM';
-    return `${formattedHour}:${minute} ${amPm}`;
-  };
-
   const handleUpdate = async () => {
     // Buffer validation
     const [newH, newM] = updatedTime.split(':').map(Number);
     const newTotalMinutes = newH * 60 + newM;
-    const formattedNewDate = formatDate(updatedDate);
+    const formattedNewDate = toDateOnlyString(updatedDate);
 
     for (const appt of safeData) {
       if (appt._id === currentAppointment._id) continue;
 
-      if (formatDate(appt.AppointmentDate) === formattedNewDate) {
+      if (toDateOnlyString(appt.AppointmentDate) === formattedNewDate) {
         const [extH, extM] = appt.AppointmentTime.split(':').map(Number);
         const extTotalMinutes = extH * 60 + extM;
 
@@ -131,9 +116,10 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
     }
 
     try {
+      const dateOnly = toDateOnlyString(updatedDate);
       const result = await UpdateAppointment({
         _id: currentAppointment._id, 
-        appointmentDate: updatedDate,
+        appointmentDate: dateOnly,
         appointmentTime: updatedTime,
         checkupStatus: updatedCheckupStatus,
       });
@@ -141,7 +127,7 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
       if (result.success) {
         setAppointmentsData(appointments_data.map(appointment =>
           appointment._id === currentAppointment._id
-            ? { ...appointment, AppointmentDate: updatedDate, AppointmentTime: updatedTime }
+            ? { ...appointment, AppointmentDate: dateOnly, AppointmentTime: updatedTime }
             : appointment
         ));
         setIsEditing(false);
@@ -161,8 +147,8 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
 
   const openEditModal = (appointment) => {
     setCurrentAppointment(appointment);
-    setUpdatedDate(appointment?.AppointmentDate ?? '');
-    setUpdatedTime(appointment?.AppointmentTime ?? '');
+    setUpdatedDate(toDateOnlyString(appointment?.AppointmentDate) || "");
+    setUpdatedTime(appointment?.AppointmentTime ? String(appointment.AppointmentTime).slice(0, 5) : "");
     setIsEditing(true);
   };
 
@@ -202,10 +188,10 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
           bValue = parseInt(bValue, 10) || 0;
         }
         
-        // Date comparison
+        // Date comparison (calendar day, timezone-stable)
         if (sortConfig.key === 'AppointmentDate') {
-          aValue = new Date(aValue).getTime() || 0;
-          bValue = new Date(bValue).getTime() || 0;
+          aValue = toDateOnlyString(aValue) || "";
+          bValue = toDateOnlyString(bValue) || "";
         }
 
         // Time comparison (simple string comparison for "HH:mm")
@@ -376,8 +362,8 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
                     </div>
                   </td>
                   <td className="ts-muted">{appointment?.DeviceID ?? "----"}</td>
-                  <td>{formatDate(appointment?.AppointmentDate)}</td>
-                  <td>{formatTime(appointment?.AppointmentTime)}</td>
+                  <td>{formatAppointmentDate(appointment?.AppointmentDate)}</td>
+                  <td>{formatAppointmentTime(appointment?.AppointmentTime)}</td>
                   <td>
                     <span className={`ts-badge ${getAppointmentStatusBadgeClass(appointment)}`}>
                       {getAppointmentStatusLabel(appointment)}
@@ -436,20 +422,23 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
                 <label>Date</label>
                 <input
                   type="date"
-                  value={updatedDate.split('T')[0]}
-                  min={new Date().toISOString().split('T')[0]}
+                  value={toDateOnlyString(updatedDate)}
+                  min={localTodayString()}
                   onChange={(e) => setUpdatedDate(e.target.value)}
                   className="ts-input"
                 />
               </div>
               <div className="ts-field">
                 <label>Time</label>
-                <input
-                  type="time"
-                  value={updatedTime}
-                  onChange={(e) => setUpdatedTime(e.target.value)}
-                  className="ts-input"
-                />
+                <div className="ts-field-input-wrap ts-time-field">
+                  <Clock className="ts-field-icon" size={16} aria-hidden="true" />
+                  <input
+                    type="time"
+                    value={updatedTime}
+                    onChange={(e) => setUpdatedTime(e.target.value)}
+                    className="ts-input"
+                  />
+                </div>
               </div>
               <div className="ts-modal-actions">
                 <button type="button" onClick={() => setIsEditing(false)} className="ts-btn ts-btn-ghost">

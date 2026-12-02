@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from "react";
+import { Clock } from "lucide-react";
 import { AppointmentFormSubmit } from "../utils/auth";
 import { getAllAppointments } from "../utils/auth";
 import { getToken, createMeeting } from "../API";
 import { toast } from "react-toastify";
+import {
+  localTodayString,
+  toDateOnlyString,
+} from "../utils/appointmentStatus";
 import "react-datepicker/dist/react-datepicker.css";
 
 const AppointmentForm = ({ close, saveAppointment }) => {
@@ -40,14 +45,6 @@ const AppointmentForm = ({ close, saveAppointment }) => {
       ...prev,
       [name]: value,
     }));
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return '';
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return '';
-    const options = { year: 'numeric', month: '2-digit', day: '2-digit' };
-    return date.toLocaleDateString(undefined, options);
   };
 
   const generateAppointmentID = async () => {
@@ -98,8 +95,8 @@ const AppointmentForm = ({ close, saveAppointment }) => {
         const existingDate = appt.AppointmentDate;
         const existingTime = appt.AppointmentTime;
 
-        // Check if on the same date
-        if (formatDate(existingDate) === formatDate(appointmentDate)) {
+        // Check if on the same calendar date (timezone-stable)
+        if (toDateOnlyString(existingDate) === toDateOnlyString(appointmentDate)) {
           const [extH, extM] = existingTime.split(':').map(Number);
           const extTotalMinutes = extH * 60 + extM;
 
@@ -132,7 +129,7 @@ const AppointmentForm = ({ close, saveAppointment }) => {
     if (!newAppointment.AppointmentTime) newErrors.AppointmentTime = "Time is required";
 
     // Past date check (though input min should prevent this, extra safety)
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = localTodayString();
     if (newAppointment.AppointmentDate && newAppointment.AppointmentDate < todayStr) {
       newErrors.AppointmentDate = "Please select today or a future date";
     }
@@ -252,20 +249,23 @@ const AppointmentForm = ({ close, saveAppointment }) => {
                 name="AppointmentDate"
                 value={newAppointment.AppointmentDate}
                 onChange={handleChange}
-                min={new Date().toISOString().split("T")[0]}
+                min={localTodayString()}
                 className="ts-input"
               />
               {errors.AppointmentDate && <p style={{ margin: "0.35rem 0 0", fontSize: "0.75rem", color: "#dc2626", fontWeight: 600 }}>{errors.AppointmentDate}</p>}
             </div>
             <div className="ts-field">
               <label>Appointment time</label>
-              <input
-                type="time"
-                name="AppointmentTime"
-                value={newAppointment.AppointmentTime}
-                onChange={handleChange}
-                className="ts-input"
-              />
+              <div className="ts-field-input-wrap ts-time-field">
+                <Clock className="ts-field-icon" size={16} aria-hidden="true" />
+                <input
+                  type="time"
+                  name="AppointmentTime"
+                  value={newAppointment.AppointmentTime}
+                  onChange={handleChange}
+                  className="ts-input"
+                />
+              </div>
               {errors.AppointmentTime && <p style={{ margin: "0.35rem 0 0", fontSize: "0.75rem", color: "#dc2626", fontWeight: 600 }}>{errors.AppointmentTime}</p>}
             </div>
           </div>

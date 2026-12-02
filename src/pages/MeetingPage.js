@@ -79,7 +79,11 @@ const MeetingPage = () => {
       setIsMeetingCreated(true);
 
       const currentDateTime = new Date();
-      const appointmentDate = currentDateTime.toISOString().split("T")[0];
+      const appointmentDate = [
+        currentDateTime.getFullYear(),
+        String(currentDateTime.getMonth() + 1).padStart(2, "0"),
+        String(currentDateTime.getDate()).padStart(2, "0"),
+      ].join("-");
       const appointmentTime = currentDateTime.toTimeString().split(" ")[0].slice(0, 5);
 
       const meetingDetails = {

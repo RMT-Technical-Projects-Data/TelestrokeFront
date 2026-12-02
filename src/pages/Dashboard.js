@@ -29,7 +29,7 @@ import { Line, Bar, Doughnut, PolarArea } from "react-chartjs-2";
 import AppShell from "../components/AppShell";
 import { getAllAppointments, parseAppointmentList } from "../utils/auth";
 import { buildAppointmentInsights } from "../utils/overviewInsights";
-import { isAppointmentOverdue } from "../utils/appointmentStatus";
+import { isAppointmentOverdue, toDateOnlyString } from "../utils/appointmentStatus";
 
 ChartJS.register(
   CategoryScale,
@@ -210,8 +210,12 @@ function Dashboard() {
     const buckets = [0, 0, 0, 0, 0, 0, 0];
     const labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     appointments.forEach((a) => {
-      const dt = a.AppointmentDate ? new Date(a.AppointmentDate) : null;
-      if (!dt || Number.isNaN(dt.getTime())) return;
+      const iso = toDateOnlyString(a.AppointmentDate);
+      if (!iso) return;
+      // Use calendar day parts so weekday is stable across timezones
+      const [y, m, d] = iso.split("-").map(Number);
+      const dt = new Date(y, m - 1, d);
+      if (Number.isNaN(dt.getTime())) return;
       buckets[dt.getDay()] += 1;
     });
     return {
