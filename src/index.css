@@ -1866,6 +1866,139 @@ code {
   inset: 0;
 }
 
+.ts-video-badge {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.ts-video-badge-ok {
+  background: rgba(16, 185, 129, 0.92);
+  color: #fff;
+}
+
+.ts-video-badge-warn {
+  background: rgba(245, 158, 11, 0.94);
+  color: #111827;
+}
+
+.ts-video-badge-err {
+  background: rgba(220, 38, 38, 0.94);
+  color: #fff;
+}
+
+.ts-video-badge-muted {
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+}
+
+.ts-video-waiting,
+.ts-video-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b1220;
+  color: #cbd5e1;
+}
+
+.ts-video-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  flex-direction: column;
+  gap: 0.45rem;
+  text-align: center;
+  padding: 1rem;
+  background: rgba(2, 6, 23, 0.72);
+}
+
+.ts-video-waiting-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 420px;
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.ts-video-waiting-card h4 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 1rem;
+}
+
+.ts-video-waiting-card p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.ts-video-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem 0.9rem;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.ts-video-meta strong {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.ts-video-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.ts-video-alert-err {
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.ts-video-alert-warn {
+  background: rgba(120, 53, 15, 0.35);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+.ts-video-inline-status {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.ts-spin {
+  animation: ts-spin 0.9s linear infinite;
+}
+
+@keyframes ts-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .ts-exam-player video,
 .ts-exam-player .react-player {
   width: 100% !important;

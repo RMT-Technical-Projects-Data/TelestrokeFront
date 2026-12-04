@@ -1,8 +1,18 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import "react-toastify/ReactToastify.css";
-import { Mic, MicOff, Video } from "lucide-react";
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  Wifi,
+  WifiOff,
+  AlertTriangle,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
 import ConfirmModal from "./ConfirmModal";
 import "../App.css";
 
@@ -13,14 +23,24 @@ const ICE_SERVERS = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+    {
+      urls: "turn:openrelay.metered.ca:80",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    },
+    {
+      urls: "turn:openrelay.metered.ca:443",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    },
   ],
 };
 
+const WAITING_HINT_MS = 12000;
+
 /**
  * role = "doctor" | "patient"
- * - doctor: audio-only, receives patient video full-screen
+ * - doctor: audio-only, receives patient/device video full-screen
  * - patient: sends video + audio, does NOT receive/render doctor's video
  */
 function VideoCall({
@@ -44,25 +64,95 @@ function VideoCall({
   const [peerIds, setPeerIds] = useState([]);
   const [endOpen, setEndOpen] = useState(false);
 
+  // Connection diagnostics for the doctor UI
+  const [signalingState, setSignalingState] = useState("idle"); // idle|connecting|connected|disconnected|error
+  const [mediaState, setMediaState] = useState("idle"); // idle|requesting|ready|denied
+  const [deviceState, setDeviceState] = useState("waiting"); // waiting|joined|connecting|live|disconnected|failed
+  const [peerConnectionState, setPeerConnectionState] = useState("");
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [statusDetail, setStatusDetail] = useState("");
+  const [lastError, setLastError] = useState("");
+  const [waitHintVisible, setWaitHintVisible] = useState(false);
+
   const wsRef = useRef(null);
   const localStreamRef = useRef(null);
   const localVideoRef = useRef(null);
   const peersRef = useRef(new Map());
   const remoteVideosRef = useRef(new Map());
+  const waitTimerRef = useRef(null);
+  const deviceToastShownRef = useRef(false);
   const userIdRef = useRef(
     `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   );
 
+  const clearWaitTimer = useCallback(() => {
+    if (waitTimerRef.current) {
+      clearTimeout(waitTimerRef.current);
+      waitTimerRef.current = null;
+    }
+  }, []);
+
+  const startWaitTimer = useCallback(() => {
+    clearWaitTimer();
+    setWaitHintVisible(false);
+    waitTimerRef.current = setTimeout(() => {
+      setWaitHintVisible(true);
+      setStatusDetail(
+        `No device has joined meeting "${meetingId || "—"}" yet. Confirm the device is online and using this exact meeting ID.`
+      );
+    }, WAITING_HINT_MS);
+  }, [clearWaitTimer, meetingId]);
+
+  const markDeviceJoined = useCallback((peerId) => {
+    clearWaitTimer();
+    setWaitHintVisible(false);
+    setDeviceState((prev) => (prev === "live" ? prev : "joined"));
+    setStatusDetail(`Device signaling connected (${peerId}). Negotiating video…`);
+    if (!deviceToastShownRef.current) {
+      deviceToastShownRef.current = true;
+      toast.info("Device joined the meeting room");
+    }
+  }, [clearWaitTimer]);
+
+  const markDeviceLive = useCallback((peerId) => {
+    clearWaitTimer();
+    setWaitHintVisible(false);
+    setHasRemoteVideo(true);
+    setDeviceState("live");
+    setStatusDetail(`Live video from device (${peerId})`);
+    toast.success("Device camera feed connected");
+  }, [clearWaitTimer]);
+
+  const markDeviceDisconnected = useCallback((peerId, reason = "Device left the meeting") => {
+    setHasRemoteVideo(false);
+    setDeviceState("disconnected");
+    setPeerConnectionState("");
+    setStatusDetail(reason);
+    deviceToastShownRef.current = false;
+    toast.warn(reason);
+    if (isDoctor) startWaitTimer();
+    console.warn("[VideoCall] device disconnected:", peerId, reason);
+  }, [isDoctor, startWaitTimer]);
+
   // ---------- Peer management ----------
-  const removePeer = useCallback((remoteUserId) => {
+  const removePeer = useCallback((remoteUserId, reason) => {
     const peer = peersRef.current.get(remoteUserId);
     if (peer) {
       peer.pc.close();
       peersRef.current.delete(remoteUserId);
     }
     remoteVideosRef.current.delete(remoteUserId);
-    setPeerIds((prev) => prev.filter((id) => id !== remoteUserId));
-  }, []);
+    setPeerIds((prev) => {
+      const next = prev.filter((id) => id !== remoteUserId);
+      if (next.length === 0) {
+        markDeviceDisconnected(
+          remoteUserId,
+          reason || "Video disconnected — device left or link dropped"
+        );
+      }
+      return next;
+    });
+  }, [markDeviceDisconnected]);
 
   const createPeer = useCallback(
     (remoteUserId, stream) => {
@@ -73,28 +163,44 @@ function VideoCall({
       const pc = new RTCPeerConnection(ICE_SERVERS);
       const remoteStream = new MediaStream();
 
-      // Add local tracks (doctor mic / patient cam+mic)
       if (stream) {
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       }
 
-      // Doctor is audio-only — still negotiate a receive-only video transceiver
+      // Doctor is audio-only — still negotiate receive-only video
       if (!stream?.getVideoTracks()?.length) {
         pc.addTransceiver("video", { direction: "recvonly" });
       }
 
       pc.ontrack = (event) => {
-        console.log("Remote track received from", remoteUserId, ":", event.track.kind);
+        console.log("[VideoCall] remote track from", remoteUserId, event.track.kind);
 
         if (event.track && !remoteStream.getTracks().includes(event.track)) {
           remoteStream.addTrack(event.track);
+        }
+
+        if (event.track?.kind === "video") {
+          markDeviceLive(remoteUserId);
+          event.track.onmute = () => {
+            setStatusDetail("Device video muted/paused");
+          };
+          event.track.onunmute = () => {
+            setDeviceState("live");
+            setStatusDetail(`Live video from device (${remoteUserId})`);
+          };
+          event.track.onended = () => {
+            markDeviceDisconnected(remoteUserId, "Device camera track ended");
+          };
         }
 
         const videoEl = remoteVideosRef.current.get(remoteUserId);
         if (videoEl && videoEl.srcObject !== remoteStream) {
           videoEl.srcObject = remoteStream;
           videoEl.play().catch((e) => {
-            if (e.name !== "AbortError") console.error("Play error:", e);
+            if (e.name !== "AbortError") {
+              console.error("[VideoCall] play error:", e);
+              setLastError(`Could not play device video: ${e.message || e.name}`);
+            }
           });
         }
       };
@@ -112,23 +218,55 @@ function VideoCall({
       };
 
       pc.onconnectionstatechange = () => {
-        console.log(`Peer ${remoteUserId}:`, pc.connectionState);
-        if (["failed", "closed"].includes(pc.connectionState)) {
-          removePeer(remoteUserId);
+        const state = pc.connectionState;
+        console.log(`[VideoCall] peer ${remoteUserId}:`, state);
+        setPeerConnectionState(state);
+
+        if (state === "connecting" || state === "checking") {
+          setDeviceState((prev) => (prev === "live" ? prev : "connecting"));
+          setStatusDetail(`Connecting media to device (${state})…`);
+        } else if (state === "connected") {
+          setDeviceState((prev) => (hasRemoteVideo || prev === "live" ? "live" : "connecting"));
+          setStatusDetail(
+            hasRemoteVideo
+              ? `Live video from device (${remoteUserId})`
+              : "Media connected — waiting for camera track from device…"
+          );
+        } else if (state === "disconnected") {
+          setDeviceState("disconnected");
+          setStatusDetail("Media link unstable — trying to recover…");
+          toast.warn("Device video connection interrupted");
+        } else if (state === "failed") {
+          setDeviceState("failed");
+          setLastError("WebRTC connection failed. Check network/firewall or rejoin.");
+          setStatusDetail("Video connection failed");
+          toast.error("Device video connection failed");
+          removePeer(remoteUserId, "Video connection failed");
+        } else if (state === "closed") {
+          removePeer(remoteUserId, "Video disconnected from device");
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        console.log(`[VideoCall] ICE ${remoteUserId}:`, pc.iceConnectionState);
+        if (pc.iceConnectionState === "failed") {
+          setLastError("ICE negotiation failed — device may be on another network without TURN.");
+          setDeviceState("failed");
         }
       };
 
       peersRef.current.set(remoteUserId, { pc, remoteStream });
-
       return pc;
     },
-    [removePeer]
+    [hasRemoteVideo, markDeviceLive, markDeviceDisconnected, removePeer]
   );
 
   const sendOfferToPeer = useCallback(
     async (remoteUserId, stream) => {
       const pc = createPeer(remoteUserId, stream);
       try {
+        setDeviceState((prev) => (prev === "live" ? prev : "connecting"));
+        setStatusDetail(`Sending connection offer to device (${remoteUserId})…`);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -139,10 +277,15 @@ function VideoCall({
               sdp: pc.localDescription,
             })
           );
-          console.log("Sent offer to", remoteUserId);
+          console.log("[VideoCall] sent offer to", remoteUserId);
+        } else {
+          setLastError("Signaling socket closed while sending offer");
         }
       } catch (err) {
-        console.error("Error creating offer for", remoteUserId, ":", err);
+        console.error("[VideoCall] offer error:", remoteUserId, err);
+        setLastError(`Failed to start video negotiation: ${err.message || err}`);
+        setDeviceState("failed");
+        toast.error("Could not start device video negotiation");
       }
     },
     [createPeer]
@@ -153,21 +296,32 @@ function VideoCall({
       const { type, from, sdp, candidate, peers } = msg;
 
       if (type === "joined") {
-        // Late joiner: create offers to everyone already in the room
         const stream = localStreamRef.current;
-        setPeerIds(peers || []);
-        for (const peerId of peers || []) {
-          await sendOfferToPeer(peerId, stream);
+        const list = peers || [];
+        setPeerIds(list);
+        if (list.length === 0) {
+          setDeviceState("waiting");
+          setStatusDetail(
+            `Joined meeting "${meetingId || "—"}". Waiting for device to connect to this same meeting ID…`
+          );
+          if (isDoctor) startWaitTimer();
+        } else {
+          for (const peerId of list) {
+            markDeviceJoined(peerId);
+            await sendOfferToPeer(peerId, stream);
+          }
         }
       } else if (type === "user-joined") {
-        // Existing peer: wait for their offer, but prepare UI + peer slot
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
+        markDeviceJoined(from);
         createPeer(from, localStreamRef.current);
       } else if (type === "offer") {
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
+        markDeviceJoined(from);
         const stream = localStreamRef.current;
         const pc = createPeer(from, stream);
         try {
+          setStatusDetail(`Answering device connection (${from})…`);
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -176,32 +330,65 @@ function VideoCall({
               JSON.stringify({ type: "answer", target: from, sdp: pc.localDescription })
             );
           }
-          console.log("Sent answer to", from);
+          console.log("[VideoCall] sent answer to", from);
         } catch (err) {
-          console.error("Error answering offer from", from, ":", err);
+          console.error("[VideoCall] answer error:", from, err);
+          setLastError(`Failed to answer device: ${err.message || err}`);
+          setDeviceState("failed");
+          toast.error("Could not complete device video handshake");
         }
       } else if (type === "answer") {
         const peer = peersRef.current.get(from);
-        if (peer) await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        if (peer) {
+          try {
+            await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            setStatusDetail(`Device accepted connection (${from}). Waiting for camera…`);
+          } catch (err) {
+            console.error("[VideoCall] setRemote answer error:", err);
+            setLastError(`Invalid answer from device: ${err.message || err}`);
+          }
+        }
       } else if (type === "ice-candidate") {
         const peer = peersRef.current.get(from);
         if (peer) {
           try {
             await peer.pc.addIceCandidate(new RTCIceCandidate(candidate));
           } catch (e) {
-            console.error("ICE add error:", e);
+            console.error("[VideoCall] ICE add error:", e);
           }
         }
       } else if (type === "user-left") {
-        removePeer(from);
+        removePeer(from, "Video disconnected — device left the meeting");
       }
     },
-    [createPeer, removePeer, sendOfferToPeer]
+    [
+      createPeer,
+      isDoctor,
+      markDeviceJoined,
+      meetingId,
+      removePeer,
+      sendOfferToPeer,
+      startWaitTimer,
+    ]
   );
 
   // ---------- Join ----------
   const joinCall = useCallback(async () => {
+    if (!meetingId) {
+      setLastError("Missing meeting ID — open the exam from an appointment link.");
+      toast.error("Missing meeting ID");
+      return;
+    }
+
     setJoining(true);
+    setLastError("");
+    setHasRemoteVideo(false);
+    setDeviceState("waiting");
+    setPeerConnectionState("");
+    setMediaState("requesting");
+    setSignalingState("connecting");
+    setStatusDetail("Requesting microphone permission…");
+    deviceToastShownRef.current = false;
 
     let stream = null;
     try {
@@ -211,89 +398,159 @@ function VideoCall({
 
       stream = await navigator.mediaDevices.getUserMedia(constraints);
       localStreamRef.current = stream;
+      setMediaState("ready");
 
       if (!isDoctor && localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
     } catch (err) {
-      console.error("Media error:", err);
-      toast.error(
-        isDoctor
-          ? "Microphone permission denied"
-          : "Camera/mic permission denied"
-      );
+      console.error("[VideoCall] media error:", err);
+      setMediaState("denied");
+      setSignalingState("idle");
       setJoining(false);
+      const msg = isDoctor
+        ? "Microphone permission denied — allow mic access and try again."
+        : "Camera/mic permission denied — allow access and try again.";
+      setLastError(msg);
+      toast.error(msg);
       return;
     }
 
-    const ws = new WebSocket(SIGNALING_URL);
+    setStatusDetail(`Connecting to signaling server… (${SIGNALING_URL})`);
+    let ws;
+    try {
+      ws = new WebSocket(SIGNALING_URL);
+    } catch (err) {
+      setSignalingState("error");
+      setJoining(false);
+      setLastError(`Could not open signaling socket: ${err.message || err}`);
+      toast.error("Could not reach video signaling server");
+      return;
+    }
+
     wsRef.current = ws;
 
     ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          type: "join",
-          roomId: meetingId,
-          userId: userIdRef.current,
-          role,
-        })
-      );
-      setJoined(true);
-      setJoining(false);
-      setMeetingJoined?.(true);
+      setSignalingState("connected");
+      setStatusDetail(`Signaling connected. Joining meeting "${meetingId}"…`);
+      try {
+        ws.send(
+          JSON.stringify({
+            type: "join",
+            roomId: meetingId,
+            userId: userIdRef.current,
+            role,
+          })
+        );
+        setJoined(true);
+        setJoining(false);
+        setMeetingJoined?.(true);
+        if (isDoctor) startWaitTimer();
+      } catch (err) {
+        setLastError(`Failed to join meeting room: ${err.message || err}`);
+        toast.error("Failed to join meeting room");
+      }
     };
 
     ws.onmessage = (event) => {
       try {
         handleSignalMessage(JSON.parse(event.data));
       } catch (e) {
-        console.error("WS parse error:", e);
+        console.error("[VideoCall] WS parse error:", e);
+        setLastError("Received invalid signaling message");
       }
     };
 
     ws.onerror = (err) => {
-      console.error("WS error:", err);
-      toast.error("Signaling server error");
+      console.error("[VideoCall] WS error:", err);
+      setSignalingState("error");
+      setLastError(
+        `Signaling error — cannot reach ${SIGNALING_URL}. Video cannot start without signaling.`
+      );
+      toast.error("Signaling server error — video unavailable");
+      setJoining(false);
     };
-  }, [isDoctor, meetingId, role, handleSignalMessage, setMeetingJoined]);
 
-  // Patient device: auto join
+    ws.onclose = () => {
+      setSignalingState("disconnected");
+      if (joined || joining) {
+        setStatusDetail("Signaling disconnected");
+        setDeviceState((prev) => (prev === "live" ? "disconnected" : prev));
+        toast.warn("Lost connection to video signaling server");
+      }
+      setJoining(false);
+    };
+  }, [
+    handleSignalMessage,
+    isDoctor,
+    joined,
+    joining,
+    meetingId,
+    role,
+    setMeetingJoined,
+    startWaitTimer,
+  ]);
+
   useEffect(() => {
     if (autoJoin && !joined && !joining && meetingId) {
       joinCall();
     }
   }, [autoJoin, joined, joining, meetingId, joinCall]);
 
+  useEffect(() => () => clearWaitTimer(), [clearWaitTimer]);
+
   // ---------- Leave ----------
-  const leaveCall = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "leave" }));
-      wsRef.current.close();
+  const cleanupMediaAndSocket = useCallback(() => {
+    clearWaitTimer();
+    if (wsRef.current) {
+      try {
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: "leave" }));
+        }
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+      } catch (_) {
+        /* ignore */
+      }
+      wsRef.current = null;
     }
     peersRef.current.forEach(({ pc }) => pc.close());
     peersRef.current.clear();
     remoteVideosRef.current.clear();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    setPeerIds([]);
+    setHasRemoteVideo(false);
+    setPeerConnectionState("");
+    setDeviceState("waiting");
+    setSignalingState("idle");
+    setStatusDetail("");
+  }, [clearWaitTimer]);
+
+  const leaveCall = useCallback(() => {
+    cleanupMediaAndSocket();
     setJoined(false);
     setMeetingJoined?.(false);
     onMeetingLeave?.();
     if (!autoJoin) navigate("/dashboard");
-  }, [navigate, onMeetingLeave, setMeetingJoined, autoJoin]);
+  }, [autoJoin, cleanupMediaAndSocket, navigate, onMeetingLeave, setMeetingJoined]);
+
+  const retryConnection = useCallback(() => {
+    cleanupMediaAndSocket();
+    setJoined(false);
+    setLastError("");
+    setMeetingJoined?.(false);
+    setTimeout(() => {
+      joinCall();
+    }, 200);
+  }, [cleanupMediaAndSocket, joinCall, setMeetingJoined]);
 
   useEffect(() => {
     return () => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: "leave" }));
-        wsRef.current.close();
-      }
-      // Intentionally read refs on unmount — peers/stream are set after join
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      peersRef.current.forEach(({ pc }) => pc.close());
-      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      cleanupMediaAndSocket();
     };
-  }, []);
+  }, [cleanupMediaAndSocket]);
 
-  // ---------- Controls ----------
   const toggleMic = () => {
     const t = localStreamRef.current?.getAudioTracks()[0];
     if (t) {
@@ -310,11 +567,10 @@ function VideoCall({
     remoteVideosRef.current.set(userId, el);
 
     const peer = peersRef.current.get(userId);
-    // Only assign if different stream — prevents AbortError
     if (peer && peer.remoteStream && el.srcObject !== peer.remoteStream) {
       el.srcObject = peer.remoteStream;
       el.play().catch((e) => {
-        if (e.name !== "AbortError") console.error("Play error:", e);
+        if (e.name !== "AbortError") console.error("[VideoCall] play error:", e);
       });
     }
   };
@@ -323,6 +579,28 @@ function VideoCall({
     setEndOpen(false);
     setTimeout(() => leaveCall(), 200);
   };
+
+  const statusBadge = useMemo(() => {
+    if (deviceState === "live" && hasRemoteVideo) {
+      return { tone: "ok", label: "Device camera live", Icon: Video };
+    }
+    if (deviceState === "connecting" || deviceState === "joined") {
+      return { tone: "warn", label: "Connecting device video…", Icon: Loader2 };
+    }
+    if (deviceState === "disconnected") {
+      return { tone: "err", label: "Device video disconnected", Icon: VideoOff };
+    }
+    if (deviceState === "failed") {
+      return { tone: "err", label: "Device video failed", Icon: AlertTriangle };
+    }
+    if (signalingState === "error" || signalingState === "disconnected") {
+      return { tone: "err", label: "Signaling offline", Icon: WifiOff };
+    }
+    if (signalingState === "connected") {
+      return { tone: "muted", label: "Waiting for device…", Icon: Wifi };
+    }
+    return { tone: "muted", label: "Not connected", Icon: WifiOff };
+  }, [deviceState, hasRemoteVideo, signalingState]);
 
   // ---------- Render: Pre-join screen ----------
   if (!joined) {
@@ -337,11 +615,17 @@ function VideoCall({
             Meeting ID {meetingId || "—"}
             {patientId ? ` · Patient ${patientId}` : ""}
           </p>
+          {lastError ? (
+            <div className="ts-video-alert ts-video-alert-err" role="alert">
+              <AlertTriangle size={16} />
+              <span>{lastError}</span>
+            </div>
+          ) : null}
           <button
             type="button"
             onClick={joinCall}
             className="ts-btn ts-btn-primary"
-            disabled={joining}
+            disabled={joining || !meetingId}
           >
             {joining ? "Connecting…" : isDoctor ? "Join exam" : "Start Streaming"}
           </button>
@@ -352,23 +636,13 @@ function VideoCall({
 
   // ---------- Render: Doctor view ----------
   if (isDoctor) {
+    const BadgeIcon = statusBadge.Icon;
+    const showVideo = peerIds.length > 0;
+
     return (
       <div className="ts-exam-video-inner">
         <div className="ts-exam-player">
-          {peerIds.length === 0 ? (
-            <div
-              className="ts-exam-participant"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#94a3b8",
-                fontSize: 14,
-              }}
-            >
-              Waiting for patient to connect…
-            </div>
-          ) : (
+          {showVideo ? (
             peerIds.map((peerId) => (
               <div className="ts-exam-participant" key={peerId}>
                 <video
@@ -382,9 +656,73 @@ function VideoCall({
                     background: "#000",
                   }}
                 />
+                {!hasRemoteVideo ? (
+                  <div className="ts-video-overlay">
+                    <Loader2 className="ts-spin" size={22} />
+                    <strong>Device connected — waiting for camera feed</strong>
+                    <span>{statusDetail || "Negotiating WebRTC…"}</span>
+                  </div>
+                ) : null}
               </div>
             ))
+          ) : (
+            <div className="ts-exam-participant ts-video-waiting">
+              <div className="ts-video-waiting-card">
+                {deviceState === "failed" || signalingState === "error" ? (
+                  <AlertTriangle size={28} />
+                ) : deviceState === "disconnected" ? (
+                  <VideoOff size={28} />
+                ) : (
+                  <Loader2 className="ts-spin" size={28} />
+                )}
+                <h4>
+                  {deviceState === "disconnected"
+                    ? "Device video disconnected"
+                    : deviceState === "failed"
+                      ? "Device video failed"
+                      : "Waiting for device camera"}
+                </h4>
+                <p>{statusDetail || "Waiting for the exam device to join this meeting…"}</p>
+                <div className="ts-video-meta">
+                  <span>Meeting ID: <strong>{meetingId || "—"}</strong></span>
+                  <span>Signaling: <strong>{signalingState}</strong></span>
+                  {peerConnectionState ? (
+                    <span>WebRTC: <strong>{peerConnectionState}</strong></span>
+                  ) : null}
+                </div>
+                {waitHintVisible ? (
+                  <div className="ts-video-alert ts-video-alert-warn" role="status">
+                    <AlertTriangle size={16} />
+                    <span>
+                      Still no device in this room. Stimulus can work on a separate channel while
+                      video uses meeting ID signaling — make sure the device app is joined to
+                      {" "}<strong>{meetingId}</strong>.
+                    </span>
+                  </div>
+                ) : null}
+                {lastError ? (
+                  <div className="ts-video-alert ts-video-alert-err" role="alert">
+                    <AlertTriangle size={16} />
+                    <span>{lastError}</span>
+                  </div>
+                ) : null}
+                {(deviceState === "failed" ||
+                  deviceState === "disconnected" ||
+                  signalingState === "error" ||
+                  signalingState === "disconnected") && (
+                  <button type="button" className="ts-btn ts-btn-primary" onClick={retryConnection}>
+                    <RefreshCw size={14} />
+                    Reconnect video
+                  </button>
+                )}
+              </div>
+            </div>
           )}
+
+          <div className={`ts-video-badge ts-video-badge-${statusBadge.tone}`}>
+            <BadgeIcon size={14} className={deviceState === "connecting" || deviceState === "joined" ? "ts-spin" : undefined} />
+            <span>{statusBadge.label}</span>
+          </div>
         </div>
 
         <div className="ts-exam-controls-bar">
@@ -395,14 +733,13 @@ function VideoCall({
           >
             End Appointment
           </button>
-          <button
-            type="button"
-            onClick={toggleMic}
-            className="ts-btn ts-btn-ghost"
-          >
+          <button type="button" onClick={toggleMic} className="ts-btn ts-btn-ghost">
             {micOn ? <Mic size={16} /> : <MicOff size={16} />}
             {micOn ? "Mute" : "Unmute"}
           </button>
+          <span className="ts-video-inline-status">
+            {hasRemoteVideo ? "Feed source: device camera" : "Feed source: none"}
+          </span>
         </div>
 
         <ConfirmModal
@@ -431,11 +768,19 @@ function VideoCall({
             style={{ width: "100%", height: "100%", background: "#000" }}
           />
         </div>
+        <div className={`ts-video-badge ts-video-badge-${signalingState === "connected" ? "ok" : "warn"}`}>
+          <Wifi size={14} />
+          <span>
+            {signalingState === "connected"
+              ? `Streaming to meeting ${meetingId || "—"}`
+              : "Not connected to signaling"}
+          </span>
+        </div>
       </div>
 
       <div className="ts-exam-controls-bar">
-        <span style={{ fontSize: 12, color: "#64748b" }}>
-          🔴 Streaming to doctor
+        <span className="ts-video-inline-status">
+          {signalingState === "connected" ? "Streaming to doctor" : "Connection issue"}
         </span>
         {!autoJoin && (
           <button
@@ -447,6 +792,13 @@ function VideoCall({
           </button>
         )}
       </div>
+
+      {lastError ? (
+        <div className="ts-video-alert ts-video-alert-err" role="alert" style={{ margin: "0.5rem" }}>
+          <AlertTriangle size={16} />
+          <span>{lastError}</span>
+        </div>
+      ) : null}
 
       <ConfirmModal
         isOpen={endOpen}
@@ -462,543 +814,3 @@ function VideoCall({
 }
 
 export default VideoCall;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// /* eslint-disable react-hooks/exhaustive-deps */
-// import React, {
-//   useEffect,
-//   useMemo,
-//   useRef,
-//   useState,
-//   useCallback,
-// } from "react";
-// import "../App.css";
-// import {
-//   MeetingProvider,
-//   useMeeting,
-//   useParticipant,
-//   createCameraVideoTrack,
-// } from "@videosdk.live/react-sdk";
-// import { getAuthToken } from "../API"; // Import getAuthToken instead of authToken
-// import { useNavigate, useParams } from "react-router-dom";
-// import ReactPlayer from "react-player";
-// import loading from "../assets/btn_loading.gif";
-// import axios from "axios";
-// import { toast } from "react-toastify";
-// import "react-toastify/dist/ReactToastify.css";
-// import { Mic, MicOff, Video } from "lucide-react";
-// import ConfirmModal from "./ConfirmModal";
-
-// // function JoinScreen({ getMeetingAndToken }) {
-// //   const { meetingid } = useParams();
-// //   const [meetingId, setMeetingId] = useState(meetingid);
-
-// //   const onClick = async () => {
-// //     await getMeetingAndToken(meetingId);
-// //   };
-
-// //   return (
-// //     <div>
-// //       <button onClick={onClick}>Join</button>
-// //     </div>
-// //   );
-// // }
-
-// function ParticipantView(props) {
-//   const micRef = useRef(null);
-//   const { webcamStream, micStream, webcamOn, micOn, isLocal } = useParticipant(
-//     props.participantId
-//   );
-
-//   const videoStream = useMemo(() => {
-//     if (webcamOn && webcamStream) {
-//       const mediaStream = new MediaStream();
-//       mediaStream.addTrack(webcamStream.track);
-//       return mediaStream;
-//     }
-//   }, [webcamStream, webcamOn]);
-
-//   useEffect(() => {
-//     console.log("MicStream Debug — Participant:", props.participantId);
-//     console.log("micOn:", micOn);
-//     console.log("micStream:", micStream);
-//     if (micRef.current) {
-//       if (micOn && micStream) {
-//         const mediaStream = new MediaStream();
-//         mediaStream.addTrack(micStream.track);
-
-//         micRef.current.srcObject = mediaStream;
-//         micRef.current
-//           .play()
-//           .catch((error) =>
-//             console.error("videoElem.current.play() failed", error)
-//           );
-//       } else {
-//         micRef.current.srcObject = null;
-//       }
-//     }
-//   }, [micStream, micOn]);
-
-//   return (
-//     <>
-//       {props.index > 0 ? (
-//         <div className="ts-exam-participant">
-//           <audio ref={micRef} autoPlay playsInline muted={isLocal} />
-//           {webcamOn ? (
-//             <ReactPlayer
-//               playsinline
-//               pip={false}
-//               light={false}
-//               controls={false}
-//               muted={false}
-//               playing={true}
-//               url={videoStream}
-//               height="100%"
-//               width="100%"
-//               onError={(err) => {
-//                 console.log(err, "participant video error");
-//               }}
-//             />
-//           ) : (
-//             null
-//           )}
-//         </div>
-//       ) : (
-//         <></>
-//       )}
-//     </>
-//   );
-// }
-
-// function onParticipantJoined(participant) {
-//   console.log(participant);
-//   participant.setQuality("high");
-// }
-
-// function Controls({ customTrack, handleLeave, meetingId, patientId }) {
-//   const meeting = useMeeting({
-//     onParticipantJoined,
-//   });
-
-//   const toggleMic = meeting?.toggleMic;
-//   const toggleWebcam = meeting?.toggleWebcam;
-//   const localMicState =
-//     meeting?.localMicOn ?? meeting?.micOn ?? meeting?.localParticipant?.micOn;
-//   const [endOpen, setEndOpen] = useState(false);
-//   const [leaveOpen, setLeaveOpen] = useState(false);
-
-//   // Log meeting state on mount and changes
-//   useEffect(() => {
-//     console.log("🎛️ Controls component - Meeting object:", meeting);
-//     console.log("🎤 Controls component - toggleMic function:", typeof toggleMic);
-//     console.log("🎤 Controls component - localMicState:", localMicState);
-//     console.log("🎤 Controls component - meeting.localMicOn:", meeting?.localMicOn);
-//     console.log("🎤 Controls component - meeting.micOn:", meeting?.micOn);
-//     console.log("🎤 Controls component - meeting.localParticipant:", meeting?.localParticipant);
-//   }, [meeting, toggleMic, localMicState]);
-
-//   const handleToggleWebcam = () => {
-//     if (customTrack) {
-//       toggleWebcam(customTrack);
-//     } else {
-//       console.error("Custom track is not available");
-//     }
-//   };
-
-//   const confirmLeaveMeeting = () => {
-//     setEndOpen(false);
-//     setLeaveOpen(false);
-//     setTimeout(() => {
-//       handleLeave();
-//     }, 200);
-//   };
-
-//   const handleEndAppointment = () => {
-//     setEndOpen(true);
-//   };
-
-//   const handleBeforeUnload = (event) => {
-//     event.preventDefault();
-//     event.returnValue = "";
-//   };
-
-//   const handlePopState = useCallback(
-//     (event) => {
-//       event.preventDefault();
-//       setLeaveOpen(true);
-//       window.history.pushState(null, "", window.location.href);
-//     },
-//     []
-//   );
-
-//   useEffect(() => {
-//     // Add event listeners for beforeunload and popstate
-//     window.addEventListener("beforeunload", handleBeforeUnload);
-//     window.addEventListener("popstate", handlePopState);
-
-//     // Push the current state to history to track it
-//     window.history.pushState(null, "", window.location.href);
-
-//     return () => {
-//       // Cleanup event listeners on unmount
-//       window.removeEventListener("beforeunload", handleBeforeUnload);
-//       window.removeEventListener("popstate", handlePopState);
-//     };
-//   }, [handlePopState]); // useCallback ensures handlePopState is stable
-
-//   const handleToggleMic = () => {
-//     console.log("🎤 handleToggleMic called");
-//     console.log("🎤 Current localMicState:", localMicState);
-//     console.log("🎤 toggleMic function type:", typeof toggleMic);
-//     console.log("🎤 Meeting object:", meeting);
-
-//     if (typeof toggleMic === "function") {
-//       console.log("🎤 Calling toggleMic()...");
-//       try {
-//         toggleMic();
-//         console.log("✅ toggleMic() called successfully");
-//         // Log state after a short delay to see the change
-//         setTimeout(() => {
-//           console.log("🎤 Mic state after toggle:", meeting?.localMicOn);
-//         }, 100);
-//       } catch (error) {
-//         console.error("❌ Error calling toggleMic():", error);
-//       }
-//     } else {
-//       console.error("❌ toggleMic is not available on meeting object", meeting);
-//       console.error("❌ Available meeting properties:", Object.keys(meeting || {}));
-//     }
-//   };
-
-//   return (
-//     <div className="ts-exam-controls-bar">
-//       <button
-//         type="button"
-//         onClick={handleEndAppointment}
-//         className="ts-btn ts-btn-danger"
-//       >
-//         End Appointment
-//       </button>
-//       <button type="button" onClick={handleToggleMic} className="ts-btn ts-btn-ghost">
-//         {localMicState ? <Mic size={16} /> : <MicOff size={16} />}
-//         {localMicState ? "Mute" : "Unmute"}
-//       </button>
-//       <ConfirmModal
-//         isOpen={endOpen}
-//         onClose={() => setEndOpen(false)}
-//         onConfirm={confirmLeaveMeeting}
-//         title="End appointment?"
-//         message="This will leave the live exam. Unsaved exam data may be lost."
-//         confirmLabel="End Appointment"
-//         danger
-//       />
-//       <ConfirmModal
-//         isOpen={leaveOpen}
-//         onClose={() => setLeaveOpen(false)}
-//         onConfirm={confirmLeaveMeeting}
-//         title="Leave this exam?"
-//         message="Any unsaved changes will be lost if you leave now."
-//         confirmLabel="Leave"
-//         danger
-//       />
-
-//       {/* <Button
-//         onClick={() => handleToggleWebcam()}
-//         className="text-xs sm:text-base"
-//       >
-//         Web Cam
-//       </Button> */}
-//     </div>
-//   );
-// }
-
-// function MeetingView(props) {
-//   const [joined, setJoined] = useState(null);
-//   const { join, participants, leave, localParticipant } = useMeeting({
-//     onMeetingJoined: () => {
-//       console.log("✅ Meeting joined successfully");
-//       console.log("👥 Local participant:", localParticipant);
-//       props.setMeetingJoined(true);
-//       setJoined("JOINED");
-
-//     },
-//     onMeetingLeft: () => {
-//       console.log("👋 Meeting left");
-//       props.onMeetingLeave();
-//     },
-//     onParticipantJoined,
-//   });
-
-//   // Log participants whenever they change
-//   useEffect(() => {
-//     console.log("👥 Participants updated:", participants.size);
-//     console.log("👥 Participant IDs:", [...participants.keys()]);
-//   }, [participants]);
-
-//   const joinMeeting = () => {
-//     console.log("🚪 Joining meeting...");
-//     setJoined("JOINING");
-//     join();
-//   };
-
-//   const handleLeaveAndNavigate = () => {
-//     leave(); // Call the leave function from useMeeting
-//     props.onMeetingLeave(); // Call the prop function to handle leaving
-//   };
-
-//   // Detect navigation and leave the meeting
-//   useEffect(() => {
-//     return () => {
-//       handleLeaveAndNavigate();
-//     };
-//   }, []);
-
-//   return (
-//     <div className="ts-exam-video-inner">
-//       {joined && joined === "JOINED" ? (
-//         <>
-//           <div className="ts-exam-player">
-//             {[...participants.keys()].map((participantId, index) => (
-//               <ParticipantView
-//                 index={index}
-//                 participantId={participantId}
-//                 key={participantId}
-//               />
-//             ))}
-//           </div>
-//           <Controls
-//             customTrack={props.customTrack}
-//             handleLeave={handleLeaveAndNavigate}
-//             meetingId={props.meetingId}
-//             patientId={props.patientId}
-//           />
-//         </>
-//       ) : joined && joined === "JOINING" ? (
-//         <div className="ts-exam-join">
-//           <img src={loading} width={48} height={48} alt="" />
-//           <h3>Connecting</h3>
-//           <p>Joining meeting {props.meetingId || ""}…</p>
-//         </div>
-//       ) : (
-//         <div className="ts-exam-join">
-//           <div className="ts-exam-join-icon">
-//             <Video size={28} />
-//           </div>
-//           <h3>Join live exam</h3>
-//           <p>Meeting ID {props.meetingId || "—"}{props.patientId ? ` · Patient ${props.patientId}` : ""}</p>
-//           <button type="button" onClick={joinMeeting} className="ts-btn ts-btn-primary">
-//             Join exam
-//           </button>
-//         </div>
-//       )}
-//     </div>
-//   );
-// }
-
-// function VIDEOSDK(props) {
-//   const { meetingid, patientid } = useParams(); // Extract patient ID from the URL
-//   const [customTrack, setCustomTrack] = useState(null);
-//   const [meetingId, setMeetingId] = useState(meetingid);
-//   const [patientId, setPatientId] = useState(patientid);
-//   const [authToken, setAuthToken] = useState(null); // Store the authToken in the state
-//   const navigate = useNavigate(); // Create a navigate instance
-
-//   // Request notification permissions
-//   const requestNotificationPermission = async () => {
-//     console.log("🔔 Requesting notification permission...");
-//     if ("Notification" in window) {
-//       const permission = await Notification.requestPermission();
-//       console.log("🔔 Notification permission status:", permission);
-//       if (permission === "granted") {
-//         console.log("✅ Notification permission granted");
-//       } else if (permission === "denied") {
-//         console.warn("❌ Notification permission denied");
-//       } else {
-//         console.warn("⚠️ Notification permission dismissed");
-//       }
-//     } else {
-//       console.warn("⚠️ Notifications not supported in this browser");
-//     }
-//   };
-
-//   // Check and log microphone permissions
-//   const checkMicrophonePermissions = async () => {
-//     console.log("🎤 Checking microphone permissions...");
-//     try {
-//       if (navigator.permissions && navigator.permissions.query) {
-//         const micPermission = await navigator.permissions.query({ name: 'microphone' });
-//         console.log("🎤 Microphone permission state:", micPermission.state);
-
-//         micPermission.onchange = () => {
-//           console.log("🎤 Microphone permission changed to:", micPermission.state);
-//         };
-//       } else {
-//         console.warn("⚠️ Permissions API not supported");
-//       }
-//     } catch (error) {
-//       console.error("❌ Error checking microphone permissions:", error);
-//     }
-//   };
-
-//   // Request microphone access with detailed logging
-//   const requestMicrophoneAccess = async () => {
-//     console.log("🎤 Requesting microphone access...");
-//     try {
-//       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-//       console.log("✅ Microphone access granted");
-//       console.log("🎤 Audio tracks:", stream.getAudioTracks());
-//       stream.getTracks().forEach(track => {
-//         console.log(`🎤 Track: ${track.kind}, enabled: ${track.enabled}, muted: ${track.muted}, readyState: ${track.readyState}`);
-//         track.stop(); // Stop the track after checking
-//       });
-//       return true;
-//     } catch (error) {
-//       console.error("❌ Error accessing microphone:", error);
-//       console.error("❌ Error name:", error.name);
-//       console.error("❌ Error message:", error.message);
-
-//       if (error.name === "NotAllowedError") {
-//         console.error("❌ Microphone permission denied by user");
-//         toast.error("Microphone permission denied. Please allow microphone access in your browser settings.");
-//       } else if (error.name === "NotFoundError") {
-//         console.error("❌ No microphone device found");
-//         toast.error("No microphone device found. Please connect a microphone.");
-//       } else if (error.name === "NotReadableError") {
-//         console.error("❌ Microphone is already in use by another application");
-//         toast.error("Microphone is already in use. Please close other applications using the microphone.");
-//       } else {
-//         toast.error(`Microphone error: ${error.message}`);
-//       }
-//       return false;
-//     }
-//   };
-
-//   // List available media devices
-//   const listMediaDevices = async () => {
-//     console.log("📱 Listing available media devices...");
-//     try {
-//       const devices = await navigator.mediaDevices.enumerateDevices();
-//       const audioInputs = devices.filter(device => device.kind === 'audioinput');
-//       const audioOutputs = devices.filter(device => device.kind === 'audiooutput');
-//       const videoInputs = devices.filter(device => device.kind === 'videoinput');
-
-//       console.log("📱 Audio input devices:", audioInputs.length);
-//       audioInputs.forEach((device, index) => {
-//         console.log(`  ${index + 1}. ${device.label || 'Unnamed device'} (${device.deviceId})`);
-//       });
-
-//       console.log("📱 Audio output devices:", audioOutputs.length);
-//       audioOutputs.forEach((device, index) => {
-//         console.log(`  ${index + 1}. ${device.label || 'Unnamed device'} (${device.deviceId})`);
-//       });
-
-//       console.log("📱 Video input devices:", videoInputs.length);
-//       videoInputs.forEach((device, index) => {
-//         console.log(`  ${index + 1}. ${device.label || 'Unnamed device'} (${device.deviceId})`);
-//       });
-//     } catch (error) {
-//       console.error("❌ Error listing media devices:", error);
-//     }
-//   };
-
-//   const getTrack = async () => {
-//     console.log("📹 Creating custom camera video track...");
-//     try {
-//       const track = await createCameraVideoTrack({
-//         optimizationMode: "motion",
-//         encoderConfig: "h1440p_w1920p",
-//         facingMode: "environment",
-//       });
-//       console.log("✅ Custom camera video track created:", track);
-//       setCustomTrack(track);
-//     } catch (error) {
-//       console.error("❌ Error creating custom camera video track:", error);
-//     }
-//   };
-
-//   useEffect(() => {
-//     console.log("🚀 VideoSDK component mounted");
-//     console.log("🔗 Meeting ID:", meetingid);
-//     console.log("👤 Patient ID:", patientid);
-
-//     // Fetch the authToken when the component mounts
-//     const fetchToken = async () => {
-//       console.log("🔑 Fetching auth token...");
-//       const token = await getAuthToken(); // Get the authToken from the API
-//       console.log("✅ Auth token fetched:", token ? "Token received" : "No token");
-//       setAuthToken(token); // Update state with the fetched token
-//     };
-
-//     const initializeMedia = async () => {
-//       await requestNotificationPermission();
-//       await checkMicrophonePermissions();
-//       await listMediaDevices();
-//       const micAccess = await requestMicrophoneAccess();
-//       console.log("🎤 Microphone access result:", micAccess);
-//     };
-
-//     fetchToken();
-//     getTrack();
-//     initializeMedia();
-//   }, []);
-
-//   const onMeetingLeave = () => {
-//     console.log("🚪 onMeetingLeave called");
-//     props.setMeetingJoined(false);
-//     setMeetingId(null);
-//     setPatientId(null);
-//     localStorage.setItem("tsRailOpen", "1");
-//     navigate("/dashboard");
-//   };
-
-//   // Log MeetingProvider configuration
-//   useEffect(() => {
-//     if (authToken && meetingId) {
-//       console.log("🎬 MeetingProvider configuration:");
-//       console.log("  - meetingId:", meetingId);
-//       console.log("  - micEnabled:", true);
-//       console.log("  - webcamEnabled:", false);
-//       console.log("  - customCameraVideoTrack:", customTrack ? "Available" : "Not available");
-//       console.log("  - authToken:", authToken ? "Available" : "Not available");
-//     }
-//   }, [authToken, meetingId, customTrack]);
-
-//   return authToken && meetingId ? (
-//     <MeetingProvider
-//       config={{
-//         meetingId,
-//         micEnabled: true,
-//         webcamEnabled: false,
-//         name: "Web-App",
-//         customCameraVideoTrack: customTrack,
-//       }}
-//       token={authToken} // Use the token from the state
-//     >
-//       <MeetingView
-//         meetingId={meetingId}
-//         patientId={patientId} // Pass patientId to MeetingView
-//         onMeetingLeave={onMeetingLeave}
-//         customTrack={customTrack}
-//         setMeetingJoined={props.setMeetingJoined}
-//       />
-//     </MeetingProvider>
-//   ) : (
-//     <></>
-//   );
-// }
-
-// export default VIDEOSDK;
-
-
