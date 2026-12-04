@@ -1413,7 +1413,7 @@ const EMRpage = () => {
                 <span className="ts-panel-meta">{meetingJoined ? "Live" : "Ready"}</span>
               </div>
               {/* <VIDEOSDK setMeetingJoined={setMeetingJoined} /> */}
-              <VideoCall setMeetingJoined={setMeetingJoined}role="doctor"/>
+              <VideoCall setMeetingJoined={setMeetingJoined} role="doctor" />
             </div>
             {meetingJoined && (
               <div className="ts-panel ts-exam-charts">

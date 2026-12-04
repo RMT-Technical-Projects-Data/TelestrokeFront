@@ -65,7 +65,7 @@ function VideoCall({
   }, []);
 
   const createPeer = useCallback(
-    (remoteUserId, initiator, stream) => {
+    (remoteUserId, stream) => {
       if (peersRef.current.has(remoteUserId)) {
         return peersRef.current.get(remoteUserId).pc;
       }
@@ -73,16 +73,19 @@ function VideoCall({
       const pc = new RTCPeerConnection(ICE_SERVERS);
       const remoteStream = new MediaStream();
 
-      // Add local tracks (e.g. doctor mic)
+      // Add local tracks (doctor mic / patient cam+mic)
       if (stream) {
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       }
 
-      // Handle incoming WebRTC tracks cleanly
+      // Doctor is audio-only — still negotiate a receive-only video transceiver
+      if (!stream?.getVideoTracks()?.length) {
+        pc.addTransceiver("video", { direction: "recvonly" });
+      }
+
       pc.ontrack = (event) => {
         console.log("Remote track received from", remoteUserId, ":", event.track.kind);
 
-        // Avoid duplicate tracks
         if (event.track && !remoteStream.getTracks().includes(event.track)) {
           remoteStream.addTrack(event.track);
         }
@@ -122,22 +125,48 @@ function VideoCall({
     [removePeer]
   );
 
+  const sendOfferToPeer = useCallback(
+    async (remoteUserId, stream) => {
+      const pc = createPeer(remoteUserId, stream);
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: "offer",
+              target: remoteUserId,
+              sdp: pc.localDescription,
+            })
+          );
+          console.log("Sent offer to", remoteUserId);
+        }
+      } catch (err) {
+        console.error("Error creating offer for", remoteUserId, ":", err);
+      }
+    },
+    [createPeer]
+  );
+
   const handleSignalMessage = useCallback(
     async (msg) => {
       const { type, from, sdp, candidate, peers } = msg;
 
       if (type === "joined") {
+        // Late joiner: create offers to everyone already in the room
         const stream = localStreamRef.current;
         setPeerIds(peers || []);
         for (const peerId of peers || []) {
-          createPeer(peerId, false, stream);
+          await sendOfferToPeer(peerId, stream);
         }
       } else if (type === "user-joined") {
+        // Existing peer: wait for their offer, but prepare UI + peer slot
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
+        createPeer(from, localStreamRef.current);
       } else if (type === "offer") {
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
         const stream = localStreamRef.current;
-        const pc = createPeer(from, false, stream);
+        const pc = createPeer(from, stream);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
           const answer = await pc.createAnswer();
@@ -147,6 +176,7 @@ function VideoCall({
               JSON.stringify({ type: "answer", target: from, sdp: pc.localDescription })
             );
           }
+          console.log("Sent answer to", from);
         } catch (err) {
           console.error("Error answering offer from", from, ":", err);
         }
@@ -166,7 +196,7 @@ function VideoCall({
         removePeer(from);
       }
     },
-    [createPeer, removePeer]
+    [createPeer, removePeer, sendOfferToPeer]
   );
 
   // ---------- Join ----------
