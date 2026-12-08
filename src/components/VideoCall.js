@@ -156,8 +156,9 @@ function VideoCall({
 
   const createPeer = useCallback(
     (remoteUserId, stream) => {
-      if (peersRef.current.has(remoteUserId)) {
-        return peersRef.current.get(remoteUserId).pc;
+      const existing = peersRef.current.get(remoteUserId);
+      if (existing) {
+        return existing.pc;
       }
 
       const pc = new RTCPeerConnection(ICE_SERVERS);
@@ -255,19 +256,47 @@ function VideoCall({
         }
       };
 
-      peersRef.current.set(remoteUserId, { pc, remoteStream });
+      // Doctor is polite: on offer glare, roll back and accept the device offer.
+      peersRef.current.set(remoteUserId, {
+        pc,
+        remoteStream,
+        makingOffer: false,
+        polite: isDoctor,
+      });
       return pc;
     },
-    [hasRemoteVideo, markDeviceLive, markDeviceDisconnected, removePeer]
+    [hasRemoteVideo, isDoctor, markDeviceLive, markDeviceDisconnected, removePeer]
   );
 
   const sendOfferToPeer = useCallback(
     async (remoteUserId, stream) => {
       const pc = createPeer(remoteUserId, stream);
+      const peer = peersRef.current.get(remoteUserId);
+      if (!peer) return;
+
+      // Already negotiating / connected — don't start a second offer
+      if (peer.makingOffer || pc.signalingState !== "stable") {
+        console.log(
+          "[VideoCall] skip offer; state=",
+          pc.signalingState,
+          "makingOffer=",
+          peer.makingOffer
+        );
+        return;
+      }
+
+      peer.makingOffer = true;
       try {
         setDeviceState((prev) => (prev === "live" ? prev : "connecting"));
         setStatusDetail(`Sending connection offer to device (${remoteUserId})…`);
         const offer = await pc.createOffer();
+
+        // Glare may have started while createOffer was in flight
+        if (pc.signalingState !== "stable") {
+          console.log("[VideoCall] abort local offer; signaling moved to", pc.signalingState);
+          return;
+        }
+
         await pc.setLocalDescription(offer);
         if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
@@ -286,6 +315,8 @@ function VideoCall({
         setLastError(`Failed to start video negotiation: ${err.message || err}`);
         setDeviceState("failed");
         toast.error("Could not start device video negotiation");
+      } finally {
+        peer.makingOffer = false;
       }
     },
     [createPeer]
@@ -319,10 +350,37 @@ function VideoCall({
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
         markDeviceJoined(from);
         const stream = localStreamRef.current;
-        const pc = createPeer(from, stream);
+        createPeer(from, stream);
+        const peer = peersRef.current.get(from);
+        if (!peer) return;
+        const { pc, polite, makingOffer } = peer;
+
         try {
-          setStatusDetail(`Answering device connection (${from})…`);
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          const offerCollision =
+            makingOffer || pc.signalingState !== "stable";
+
+          if (offerCollision) {
+            if (!polite) {
+              console.warn(
+                "[VideoCall] glare: ignoring remote offer (impolite). state=",
+                pc.signalingState
+              );
+              return;
+            }
+            console.warn(
+              "[VideoCall] glare: polite rollback, accepting remote offer. state=",
+              pc.signalingState
+            );
+            setStatusDetail(`Resolving connection glare with device (${from})…`);
+            await Promise.all([
+              pc.setLocalDescription({ type: "rollback" }),
+              pc.setRemoteDescription(new RTCSessionDescription(sdp)),
+            ]);
+          } else {
+            setStatusDetail(`Answering device connection (${from})…`);
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          }
+
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -339,14 +397,23 @@ function VideoCall({
         }
       } else if (type === "answer") {
         const peer = peersRef.current.get(from);
-        if (peer) {
-          try {
-            await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
-            setStatusDetail(`Device accepted connection (${from}). Waiting for camera…`);
-          } catch (err) {
-            console.error("[VideoCall] setRemote answer error:", err);
-            setLastError(`Invalid answer from device: ${err.message || err}`);
-          }
+        if (!peer) return;
+
+        // Stale answer after glare rollback / completed negotiation
+        if (peer.pc.signalingState !== "have-local-offer") {
+          console.warn(
+            "[VideoCall] ignoring stale answer; state=",
+            peer.pc.signalingState
+          );
+          return;
+        }
+
+        try {
+          await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          setStatusDetail(`Device accepted connection (${from}). Waiting for camera…`);
+        } catch (err) {
+          console.error("[VideoCall] setRemote answer error:", err);
+          setLastError(`Invalid answer from device: ${err.message || err}`);
         }
       } else if (type === "ice-candidate") {
         const peer = peersRef.current.get(from);
