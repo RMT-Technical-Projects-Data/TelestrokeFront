@@ -268,13 +268,19 @@ function VideoCall({
     [hasRemoteVideo, isDoctor, markDeviceLive, markDeviceDisconnected, removePeer]
   );
 
+  // Non-doctor (e.g. browser patient role) may still late-join with an offer.
+  // Doctor/web is answer-only — device always initiates media negotiation.
   const sendOfferToPeer = useCallback(
     async (remoteUserId, stream) => {
+      if (isDoctor) {
+        console.log("[VideoCall] doctor is answer-only; not sending offer to", remoteUserId);
+        return;
+      }
+
       const pc = createPeer(remoteUserId, stream);
       const peer = peersRef.current.get(remoteUserId);
       if (!peer) return;
 
-      // Already negotiating / connected — don't start a second offer
       if (peer.makingOffer || pc.signalingState !== "stable") {
         console.log(
           "[VideoCall] skip offer; state=",
@@ -288,10 +294,9 @@ function VideoCall({
       peer.makingOffer = true;
       try {
         setDeviceState((prev) => (prev === "live" ? prev : "connecting"));
-        setStatusDetail(`Sending connection offer to device (${remoteUserId})…`);
+        setStatusDetail(`Sending connection offer (${remoteUserId})…`);
         const offer = await pc.createOffer();
 
-        // Glare may have started while createOffer was in flight
         if (pc.signalingState !== "stable") {
           console.log("[VideoCall] abort local offer; signaling moved to", pc.signalingState);
           return;
@@ -319,7 +324,7 @@ function VideoCall({
         peer.makingOffer = false;
       }
     },
-    [createPeer]
+    [createPeer, isDoctor]
   );
 
   const handleSignalMessage = useCallback(
@@ -336,6 +341,16 @@ function VideoCall({
             `Joined meeting "${meetingId || "—"}". Waiting for device to connect to this same meeting ID…`
           );
           if (isDoctor) startWaitTimer();
+        } else if (isDoctor) {
+          // Device already in room: prepare PC and wait for device offer (no web offer)
+          for (const peerId of list) {
+            markDeviceJoined(peerId);
+            createPeer(peerId, stream);
+            setDeviceState("joined");
+            setStatusDetail(
+              `Device already in meeting (${peerId}). Waiting for device to start video offer…`
+            );
+          }
         } else {
           for (const peerId of list) {
             markDeviceJoined(peerId);
@@ -346,6 +361,11 @@ function VideoCall({
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
         markDeviceJoined(from);
         createPeer(from, localStreamRef.current);
+        if (isDoctor) {
+          setStatusDetail(
+            `Device joined (${from}). Waiting for device to start video offer…`
+          );
+        }
       } else if (type === "offer") {
         setPeerIds((prev) => (prev.includes(from) ? prev : [...prev, from]));
         markDeviceJoined(from);
@@ -377,7 +397,8 @@ function VideoCall({
               pc.setRemoteDescription(new RTCSessionDescription(sdp)),
             ]);
           } else {
-            setStatusDetail(`Answering device connection (${from})…`);
+            setDeviceState("connecting");
+            setStatusDetail(`Answering device video offer (${from})…`);
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
           }
 
@@ -399,21 +420,23 @@ function VideoCall({
         const peer = peersRef.current.get(from);
         if (!peer) return;
 
-        // Stale answer after glare rollback / completed negotiation
-        if (peer.pc.signalingState !== "have-local-offer") {
+        // Doctor is answer-only; answers from device are unexpected / stale
+        if (isDoctor || peer.pc.signalingState !== "have-local-offer") {
           console.warn(
-            "[VideoCall] ignoring stale answer; state=",
-            peer.pc.signalingState
+            "[VideoCall] ignoring answer; state=",
+            peer.pc.signalingState,
+            "isDoctor=",
+            isDoctor
           );
           return;
         }
 
         try {
           await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
-          setStatusDetail(`Device accepted connection (${from}). Waiting for camera…`);
+          setStatusDetail(`Peer accepted connection (${from}). Waiting for camera…`);
         } catch (err) {
           console.error("[VideoCall] setRemote answer error:", err);
-          setLastError(`Invalid answer from device: ${err.message || err}`);
+          setLastError(`Invalid answer from peer: ${err.message || err}`);
         }
       } else if (type === "ice-candidate") {
         const peer = peersRef.current.get(from);
