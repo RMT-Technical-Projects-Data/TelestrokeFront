@@ -973,13 +973,18 @@ const EMRpage = () => {
       }
       const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
 
+      // Right-screen CSV X is inverted vs on-screen left/right; flip only for right eye.
+      // Left-screen curves already match what we see — leave them unchanged.
+      const invertStimX = String(selectedEye || "right").toLowerCase() === "right";
+
       const xData = parsed.data
         .map((row) => {
           const timeValue = row["Time(s)"] || row["Time (s)"] || row["Time"] || row["time"] || 0;
           const xValue = row["X"] || row["X Position (pixels)"] || row["X Position"] || row["x"] || 0;
+          const rawX = parseFloat(xValue) || 0;
           return {
             time: parseFloat((parseFloat(timeValue) / timeDivisor).toFixed(2)) || 0,
-            value: parseFloat(xValue) || 0,
+            value: invertStimX ? -rawX : rawX,
           };
         })
         .filter((item) => !isNaN(item.time) && !isNaN(item.value));
@@ -1372,11 +1377,30 @@ const EMRpage = () => {
       return;
     }
 
-    console.log("Sending settings to server:", settings);
+    const hasType = Boolean(settings.stimulus_type);
+    const hasShape = Boolean(settings.shape);
+    const stimulusReady = hasType && hasShape;
+    const payload = { ...settings };
+
+    // Never send a half-configured stimulus to the device (type without shape or vice versa).
+    // Eye/calibrate/etc. still go through; stimulus fields are cleared until both are set.
+    if (!stimulusReady) {
+      payload.stimulus_type = "";
+      payload.shape = "";
+      // Do not start playback without a complete stimulus config
+      payload.stop = true;
+      if (hasType || hasShape) {
+        console.log(
+          "Stimulus incomplete — webhook sent without stimulus type/shape until both are selected"
+        );
+      }
+    }
+
+    console.log("Sending settings to server:", payload);
     axios
       .post(
         `${getApiBaseUrl()}/videoController-webhook`,
-        settings
+        payload
       )
       .then((response) => {
         console.log("Command sent:", response.data);

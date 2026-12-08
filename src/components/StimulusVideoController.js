@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Button from "./Button";
 import { Play, Pause } from "lucide-react";
+import { toast } from "react-toastify";
 
 const StimulusVideoController = ({ settings, updateSetting, isPaused, setIsPaused, togglePause }) => {
   const [videoSpeed, setVideoSpeed] = useState(2);
@@ -21,6 +22,12 @@ const StimulusVideoController = ({ settings, updateSetting, isPaused, setIsPause
   };
 
   const handlePlayPause = () => {
+    // Play requires a full stimulus config; pause can always stop the device
+    const startingPlayback = isPaused;
+    if (startingPlayback && (!settings.stimulus_type || !settings.shape)) {
+      toast.warn("Select both stimulus type and shape before playing");
+      return;
+    }
     togglePause();
     updateSetting("stop", !isPaused);
   };
