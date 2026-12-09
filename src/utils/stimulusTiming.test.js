@@ -5,6 +5,7 @@ import {
   deviceVideoTime,
   expectedVideoNumber,
   legacyCsvPath,
+  shouldInvertStimX,
   speedFactorFor,
   statusMatches,
   stimulusCsvPath,
@@ -47,6 +48,31 @@ describe("legacyCsvPath", () => {
     expect(legacyCsvPath("3", "medium")).toBe("/ShapesGraph/Horizontal-Shape/Horizontal_medium.csv");
     expect(legacyCsvPath("2", undefined)).toBe("/ShapesGraph/Vertical-Shape/Vertical_slow.csv");
     expect(legacyCsvPath("7", "slow")).toBeNull();
+  });
+});
+
+describe("shouldInvertStimX", () => {
+  // Matches device screen testing: only Horizontal + Circle was mirrored on both eyes.
+  it("inverts Horizontal circle on left and right", () => {
+    expect(shouldInvertStimX("left", "3", "Circle")).toBe(true);
+    expect(shouldInvertStimX("right", "3", "circle")).toBe(true);
+  });
+
+  it("does not invert other left-screen combinations", () => {
+    expect(shouldInvertStimX("left", "3", "Star")).toBe(false);
+    expect(shouldInvertStimX("left", "3", "Square")).toBe(false);
+    expect(shouldInvertStimX("left", "1", "Circle")).toBe(false);
+    expect(shouldInvertStimX("left", "2", "Circle")).toBe(false);
+  });
+
+  it("does not invert right H-shape / star / square / vertical cases that tested correct as raw", () => {
+    expect(shouldInvertStimX("right", "1", "Circle")).toBe(false);
+    expect(shouldInvertStimX("right", "1", "Star")).toBe(false);
+    expect(shouldInvertStimX("right", "1", "Square")).toBe(false);
+    expect(shouldInvertStimX("right", "3", "Star")).toBe(false);
+    expect(shouldInvertStimX("right", "3", "Square")).toBe(false);
+    expect(shouldInvertStimX("right", "2", "Circle")).toBe(false);
+    expect(shouldInvertStimX("right", "2", "Star")).toBe(false);
   });
 });
 

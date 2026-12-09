@@ -22,6 +22,7 @@ import {
   legacyCsvPath,
   speedFactorFor,
   statusMatches,
+  shouldInvertStimX,
   stimulusCsvPath,
 } from "../utils/stimulusTiming";
 import AppShell from "../components/AppShell";
@@ -972,9 +973,13 @@ const EMRpage = () => {
       }
       const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
 
-      // Right-screen CSV X is inverted vs on-screen left/right; flip only for right eye.
-      // Left-screen curves already match what we see — leave them unchanged.
-      const invertStimX = String(selectedEye || "right").toLowerCase() === "right";
+      // Flip X only for the combinations that test as mirrored vs the live screen.
+      // Speed/timing divisors are unchanged — this is sign only.
+      const invertStimX = shouldInvertStimX(
+        selectedEye || "right",
+        stimulusType,
+        shape
+      );
 
       const xData = parsed.data
         .map((row) => {

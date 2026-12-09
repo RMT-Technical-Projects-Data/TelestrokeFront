@@ -19,6 +19,17 @@ export const stimulusCsvPath = (stimulusType, shape, eye) => {
   return `/ShapesGraph/Stimulus/${prefix}_${String(shape).toLowerCase()}_${side}.csv`;
 };
 
+/**
+ * Whether to negate CSV X so the graph matches on-screen left/right motion.
+ * Device testing (left/right × shape × type): only Horizontal + Circle needs a flip
+ * on both screens. A blanket right-eye invert wrongly flipped H-shape / star / square.
+ */
+export const shouldInvertStimX = (eye, stimulusType, shape) => {
+  const type = String(stimulusType);
+  const s = String(shape || "").toLowerCase();
+  return type === "3" && s === "circle";
+};
+
 // The old curves: one file per type and speed, already timed for that speed. Used only if a new file
 // cannot be loaded.
 const LEGACY_FILE = {
