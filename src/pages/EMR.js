@@ -1123,12 +1123,33 @@ const EMRpage = () => {
   };
 
   const handleResetCalibration = () => {
-    if (selectedEye) {
-      setCalibrateCounts((prev) => ({ ...prev, [selectedEye]: 0 }));
-      // Send reset command to server
-      updateSetting("calibrate", { eye: selectedEye, count: 0 });
-      toast.success(`Calibration reset for ${selectedEye} eye`);
-    }
+    const eyeToReset = selectedEye;
+    // Full clean slate so the next left/right calibration starts from zero
+    setCalibrateCounts({ left: 0, right: 0 });
+    setSelectedEye(null);
+    centerFocusRef.current = null;
+    setCenterFocus(null);
+    stopStimulusPlotting();
+    setPlottingEnabled(false);
+    plottingEnabledRef.current = false;
+    isStimulusActive.current = false;
+    sessionStarted.current = false;
+    sessionDataPoints.current = [];
+    setCurrentSession(null);
+    currentSessionRef.current = null;
+    stimulusDataComplete.current = false;
+    resetPlottingState();
+    setSettings((prev) => ({
+      ...prev,
+      eye_camera_control: "",
+      exam_mode: "",
+      stimulus_type: "",
+      shape: "",
+      coordinates: null,
+      stop: true,
+      calibrate: { eye: eyeToReset || "", count: 0 },
+    }));
+    toast.success("Calibration reset — select an eye to start fresh");
   };
 
   // Lock eye switching once calibration has started for the selected eye
@@ -1136,7 +1157,7 @@ const EMRpage = () => {
     !!selectedEye && calibrateCounts[selectedEye] > 0;
 
   const handleEyeSelect = (eye) => {
-    if (isEyeLocked && selectedEye !== eye) {
+    if (isEyeLocked) {
       toast.info("Reset calibration first before switching eyes.");
       return false;
     }
@@ -1631,16 +1652,10 @@ const EMRpage = () => {
                             <label
                               className="ts-exam-radio"
                               style={
-                                isEyeLocked && selectedEye !== "left"
+                                isEyeLocked
                                   ? { opacity: 0.5, cursor: "not-allowed" }
                                   : undefined
                               }
-                              onClick={(e) => {
-                                if (isEyeLocked && selectedEye !== "left") {
-                                  e.preventDefault();
-                                  handleEyeSelect("left");
-                                }
-                              }}
                             >
                               <input
                                 type="radio"
@@ -1648,6 +1663,7 @@ const EMRpage = () => {
                                 name="eye"
                                 value="left"
                                 checked={selectedEye === "left"}
+                                disabled={isEyeLocked}
                                 onChange={() => handleEyeSelect("left")}
                               />
                               Left
@@ -1655,16 +1671,10 @@ const EMRpage = () => {
                             <label
                               className="ts-exam-radio"
                               style={
-                                isEyeLocked && selectedEye !== "right"
+                                isEyeLocked
                                   ? { opacity: 0.5, cursor: "not-allowed" }
                                   : undefined
                               }
-                              onClick={(e) => {
-                                if (isEyeLocked && selectedEye !== "right") {
-                                  e.preventDefault();
-                                  handleEyeSelect("right");
-                                }
-                              }}
                             >
                               <input
                                 type="radio"
@@ -1672,11 +1682,17 @@ const EMRpage = () => {
                                 name="eye"
                                 value="right"
                                 checked={selectedEye === "right"}
+                                disabled={isEyeLocked}
                                 onChange={() => handleEyeSelect("right")}
                               />
                               Right
                             </label>
                           </div>
+                          {!isEyeLocked && (
+                            <p className="ts-muted" style={{ margin: "0.35rem 0 0", fontSize: "0.75rem" }}>
+                              Select left or right, then start calibration. Exam controls unlock after the first calibrate.
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-col gap-2">
                           <button
@@ -1703,7 +1719,8 @@ const EMRpage = () => {
                             </button>
                           )}
                         </div>
-                        {selectedEye && (
+                        {/* Exam mode / stimulus only after calibration has started */}
+                        {isEyeLocked && (
                           <>
                             <div className="ts-exam-inline-field ts-exam-inline-field-stack">
                               <label>Exam Mode</label>
@@ -1741,12 +1758,12 @@ const EMRpage = () => {
                                 setIsPaused={setIsPaused}
                                 togglePause={togglePause}
                               />
-                            ) : (
+                            ) : centerFocus === false ? (
                               <QuadrantTracking
                                 settings={settings}
                                 updateSetting={updateSetting}
                               />
-                            )}
+                            ) : null}
                           </>
                         )}
                 </div>
