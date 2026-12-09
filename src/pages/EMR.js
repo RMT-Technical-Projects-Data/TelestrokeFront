@@ -30,6 +30,7 @@ const EMRpage = () => {
   const { patientid, meetingid } = useParams();
   const [selectedEye, setSelectedEye] = useState(null);
   const [meetingJoined, setMeetingJoined] = useState(false);
+  const [deviceFeedLive, setDeviceFeedLive] = useState(false);
   const [centerFocus, setCenterFocus] = useState(null);
   const [tab, setTab] = useState(0);
   const [settings, setSettings] = useState({
@@ -1455,10 +1456,27 @@ const EMRpage = () => {
             <div className="ts-panel ts-exam-video">
               <div className="ts-panel-head">
                 <h3 className="ts-panel-title">Video</h3>
-                <span className="ts-panel-meta">{meetingJoined ? "Live" : "Ready"}</span>
+                <span
+                  className={`ts-panel-meta ${deviceFeedLive ? "ts-live-indicator" : ""}`}
+                >
+                  {deviceFeedLive ? (
+                    <>
+                      <span className="ts-live-dot" aria-hidden="true" />
+                      Live
+                    </>
+                  ) : meetingJoined ? (
+                    "Connecting…"
+                  ) : (
+                    "Ready"
+                  )}
+                </span>
               </div>
               {/* <VIDEOSDK setMeetingJoined={setMeetingJoined} /> */}
-              <VideoCall setMeetingJoined={setMeetingJoined} role="doctor" />
+              <VideoCall
+                setMeetingJoined={setMeetingJoined}
+                onDeviceFeedLive={setDeviceFeedLive}
+                role="doctor"
+              />
             </div>
             {meetingJoined && (
               <div className="ts-panel ts-exam-charts">

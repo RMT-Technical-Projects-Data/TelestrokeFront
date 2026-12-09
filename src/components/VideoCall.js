@@ -48,6 +48,7 @@ function VideoCall({
   patientId: propPatientId,
   onMeetingLeave,
   setMeetingJoined,
+  onDeviceFeedLive,
   role = "patient",
   autoJoin = false,
 }) {
@@ -108,10 +109,7 @@ function VideoCall({
     setWaitHintVisible(false);
     setDeviceState((prev) => (prev === "live" ? prev : "joined"));
     setStatusDetail(`Device signaling connected (${peerId}). Negotiating video…`);
-    if (!deviceToastShownRef.current) {
-      deviceToastShownRef.current = true;
-      toast.info("Device joined the meeting room");
-    }
+    deviceToastShownRef.current = true;
   }, [clearWaitTimer]);
 
   const markDeviceLive = useCallback((peerId) => {
@@ -120,8 +118,8 @@ function VideoCall({
     setHasRemoteVideo(true);
     setDeviceState("live");
     setStatusDetail(`Live video from device (${peerId})`);
-    toast.success("Device camera feed connected");
-  }, [clearWaitTimer]);
+    onDeviceFeedLive?.(true);
+  }, [clearWaitTimer, onDeviceFeedLive]);
 
   const markDeviceDisconnected = useCallback((peerId, reason = "Device left the meeting") => {
     setHasRemoteVideo(false);
@@ -129,10 +127,11 @@ function VideoCall({
     setPeerConnectionState("");
     setStatusDetail(reason);
     deviceToastShownRef.current = false;
+    onDeviceFeedLive?.(false);
     toast.warn(reason);
     if (isDoctor) startWaitTimer();
     console.warn("[VideoCall] device disconnected:", peerId, reason);
-  }, [isDoctor, startWaitTimer]);
+  }, [isDoctor, onDeviceFeedLive, startWaitTimer]);
 
   // ---------- Peer management ----------
   const removePeer = useCallback((remoteUserId, reason) => {
@@ -187,7 +186,9 @@ function VideoCall({
           };
           event.track.onunmute = () => {
             setDeviceState("live");
+            setHasRemoteVideo(true);
             setStatusDetail(`Live video from device (${remoteUserId})`);
+            onDeviceFeedLive?.(true);
           };
           event.track.onended = () => {
             markDeviceDisconnected(remoteUserId, "Device camera track ended");
@@ -265,7 +266,7 @@ function VideoCall({
       });
       return pc;
     },
-    [hasRemoteVideo, isDoctor, markDeviceLive, markDeviceDisconnected, removePeer]
+    [hasRemoteVideo, isDoctor, markDeviceLive, markDeviceDisconnected, onDeviceFeedLive, removePeer]
   );
 
   // Non-doctor (e.g. browser patient role) may still late-join with an offer.
@@ -615,7 +616,8 @@ function VideoCall({
     setDeviceState("waiting");
     setSignalingState("idle");
     setStatusDetail("");
-  }, [clearWaitTimer]);
+    onDeviceFeedLive?.(false);
+  }, [clearWaitTimer, onDeviceFeedLive]);
 
   const leaveCall = useCallback(() => {
     cleanupMediaAndSocket();
@@ -672,7 +674,7 @@ function VideoCall({
 
   const statusBadge = useMemo(() => {
     if (deviceState === "live" && hasRemoteVideo) {
-      return { tone: "ok", label: "Device camera live", Icon: Video };
+      return { tone: "ok", label: "Live", Icon: Video };
     }
     if (deviceState === "connecting" || deviceState === "joined") {
       return { tone: "warn", label: "Connecting device video…", Icon: Loader2 };
@@ -809,10 +811,20 @@ function VideoCall({
             </div>
           )}
 
-          <div className={`ts-video-badge ts-video-badge-${statusBadge.tone}`}>
-            <BadgeIcon size={14} className={deviceState === "connecting" || deviceState === "joined" ? "ts-spin" : undefined} />
-            <span>{statusBadge.label}</span>
-          </div>
+          {/* Only show in-player status when not live — Live is the top panel indicator */}
+          {!(deviceState === "live" && hasRemoteVideo) && (
+            <div className={`ts-video-badge ts-video-badge-${statusBadge.tone}`}>
+              <BadgeIcon
+                size={14}
+                className={
+                  deviceState === "connecting" || deviceState === "joined"
+                    ? "ts-spin"
+                    : undefined
+                }
+              />
+              <span>{statusBadge.label}</span>
+            </div>
+          )}
         </div>
 
         <div className="ts-exam-controls-bar">
