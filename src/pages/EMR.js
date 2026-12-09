@@ -171,8 +171,6 @@ const EMRpage = () => {
   // Track if session was saved due to CSV completion
   const sessionSavedDueToCSVComplete = useRef(false);
 
-  // Skip sending videoController-webhook when settings are reset automatically on completion
-  const skipNextWebhookRef = useRef(false);
 
   // Track latest eye data for pairing with stimulus
   const latestEyeDataForStimulus = useRef({
@@ -844,8 +842,7 @@ const EMRpage = () => {
           saveCurrentSession(false);
         }
 
-        // Reset settings to restart UI selection without sending extra webhook to server
-        skipNextWebhookRef.current = true;
+        // Clear stimulus selection locally — webhook only on next Start
         setSettings((prev) => ({
           ...prev,
           stimulus_type: "",
@@ -1041,6 +1038,28 @@ const EMRpage = () => {
     }
   };
 
+  // Explicit webhook only — never auto-fire on type/shape/speed picks.
+  const sendVideoControllerWebhook = (payload) => {
+    console.log("Sending settings to server:", payload);
+    axios
+      .post(`${getApiBaseUrl()}/videoController-webhook`, payload)
+      .then((response) => {
+        console.log("Command sent:", response.data);
+      })
+      .catch((error) => {
+        console.error("Error sending command:", error);
+        toast.error("There was an error sending the command!");
+      });
+  };
+
+  // Device commands before Start must never include stimulus type/shape.
+  const devicePayloadWithoutStimulus = (base) => ({
+    ...base,
+    stimulus_type: "",
+    shape: "",
+    stop: true,
+  });
+
   const handleExamModeChange = (mode) => {
     if (stimulusStarted) {
       toast.info("Reset calibration to change controls.");
@@ -1062,6 +1081,7 @@ const EMRpage = () => {
 
       centerFocusRef.current = false;
       setCenterFocus(false);
+      // UI-only — no webhook until Start (or quadrant coordinate click)
       setSettings((prev) => ({
         ...prev,
         exam_mode: "Quadrant",
@@ -1085,6 +1105,7 @@ const EMRpage = () => {
 
       centerFocusRef.current = true;
       setCenterFocus(true);
+      // UI-only — stimulus webhook waits for Start
       setSettings((prev) => ({
         ...prev,
         exam_mode: "CenterFocus",
@@ -1114,7 +1135,25 @@ const EMRpage = () => {
         return;
       }
     }
-    setSettings((prevSettings) => ({ ...prevSettings, [key]: value }));
+    // Center-focus stimulus fields are local until Start — ignore accidental writes
+    if (
+      !stimulusStarted &&
+      (key === "stimulus_type" || key === "shape" || key === "speed" || key === "stop")
+    ) {
+      console.log("Ignoring stimulus setting until Start:", key);
+      return;
+    }
+    setSettings((prevSettings) => {
+      const next = { ...prevSettings, [key]: value };
+      // Quadrant still needs device updates for shape/coordinates
+      if (
+        prevSettings.exam_mode === "Quadrant" &&
+        (key === "coordinates" || key === "shape")
+      ) {
+        sendVideoControllerWebhook(devicePayloadWithoutStimulus(next));
+      }
+      return next;
+    });
   };
 
   const handleCalibrate = () => {
@@ -1124,8 +1163,13 @@ const EMRpage = () => {
     }
     if (selectedEye && calibrateCounts[selectedEye] < 2) {
       const newCount = calibrateCounts[selectedEye] + 1;
-      updateSetting("calibrate", { eye: selectedEye, count: newCount });
+      const next = {
+        ...settings,
+        calibrate: { eye: selectedEye, count: newCount },
+      };
+      setSettings(next);
       setCalibrateCounts((prev) => ({ ...prev, [selectedEye]: newCount }));
+      sendVideoControllerWebhook(devicePayloadWithoutStimulus(next));
       toast.success(`Calibration sent for ${selectedEye} eye (${newCount}/2)`);
     } else if (calibrateCounts[selectedEye] >= 2) {
       toast.warning(`Calibration limit reached for ${selectedEye} eye`);
@@ -1138,16 +1182,19 @@ const EMRpage = () => {
       toast.warn("Select both stimulus type and shape before starting");
       return;
     }
-    setStimulusStarted(true);
-    setIsPaused(false);
-    setSettings((prev) => ({
-      ...prev,
+    const next = {
+      ...settings,
       exam_mode: "CenterFocus",
       stimulus_type: stimulusConfig.stimulus_type,
       shape: stimulusConfig.shape,
       speed: stimulusConfig.speed || "slow",
       stop: false,
-    }));
+    };
+    setStimulusStarted(true);
+    setIsPaused(false);
+    setSettings(next);
+    // Only Start sends stimulus type/shape/speed to the device
+    sendVideoControllerWebhook(next);
     toast.success("Stimulus started");
   };
 
@@ -1169,8 +1216,8 @@ const EMRpage = () => {
     currentSessionRef.current = null;
     stimulusDataComplete.current = false;
     resetPlottingState();
-    setSettings((prev) => ({
-      ...prev,
+    const next = {
+      ...settings,
       eye_camera_control: "",
       exam_mode: "",
       stimulus_type: "",
@@ -1178,7 +1225,9 @@ const EMRpage = () => {
       coordinates: null,
       stop: true,
       calibrate: { eye: eyeToReset || "", count: 0 },
-    }));
+    };
+    setSettings(next);
+    sendVideoControllerWebhook(devicePayloadWithoutStimulus(next));
     toast.success("Calibration reset — select an eye to start fresh");
   };
 
@@ -1197,7 +1246,9 @@ const EMRpage = () => {
       return false;
     }
     setSelectedEye(eye);
-    updateSetting("eye_camera_control", eye);
+    const next = { ...settings, eye_camera_control: eye };
+    setSettings(next);
+    sendVideoControllerWebhook(devicePayloadWithoutStimulus(next));
     return true;
   };
 
@@ -1425,47 +1476,6 @@ const EMRpage = () => {
       toast.error("There was an error saving the data. Please try again.");
     }
   };
-
-  useEffect(() => {
-    if (skipNextWebhookRef.current) {
-      console.log("Skipping videoController-webhook on stimulus completion reset");
-      skipNextWebhookRef.current = false;
-      return;
-    }
-
-    const hasType = Boolean(settings.stimulus_type);
-    const hasShape = Boolean(settings.shape);
-    const stimulusReady = hasType && hasShape;
-    const payload = { ...settings };
-
-    // Never send a half-configured stimulus to the device (type without shape or vice versa).
-    // Eye/calibrate/etc. still go through; stimulus fields are cleared until both are set.
-    if (!stimulusReady) {
-      payload.stimulus_type = "";
-      payload.shape = "";
-      // Do not start playback without a complete stimulus config
-      payload.stop = true;
-      if (hasType || hasShape) {
-        console.log(
-          "Stimulus incomplete — webhook sent without stimulus type/shape until both are selected"
-        );
-      }
-    }
-
-    console.log("Sending settings to server:", payload);
-    axios
-      .post(
-        `${getApiBaseUrl()}/videoController-webhook`,
-        payload
-      )
-      .then((response) => {
-        console.log("Command sent:", response.data);
-      })
-      .catch((error) => {
-        console.error("Error sending command:", error);
-        toast.error("There was an error sending the command!");
-      });
-  }, [settings]);
 
   return (
     <AppShell
