@@ -1057,12 +1057,19 @@ const EMRpage = () => {
       });
   };
 
-  // Device commands before Start must never include stimulus type/shape.
+  // Center-focus device commands before Start must never include stimulus type/shape.
   const devicePayloadWithoutStimulus = (base) => ({
     ...base,
     stimulus_type: "",
     shape: "",
     stop: true,
+  });
+
+  // Quadrant needs shape + coordinates; only strip center-focus stimulus_type.
+  const devicePayloadForQuadrant = (base) => ({
+    ...base,
+    exam_mode: "Quadrant",
+    stimulus_type: "",
   });
 
   const handleExamModeChange = (mode) => {
@@ -1140,22 +1147,30 @@ const EMRpage = () => {
         return;
       }
     }
-    // Center-focus stimulus fields are local until Start — ignore accidental writes
-    if (
-      !stimulusStarted &&
-      (key === "stimulus_type" || key === "shape" || key === "speed" || key === "stop")
-    ) {
-      console.log("Ignoring stimulus setting until Start:", key);
-      return;
-    }
+
     setSettings((prevSettings) => {
-      const next = { ...prevSettings, [key]: value };
-      // Quadrant still needs device updates for shape/coordinates
+      const inQuadrant = prevSettings.exam_mode === "Quadrant";
+
+      // Center-focus stimulus fields stay local until Start.
+      // Quadrant must still accept shape (and coordinates) immediately.
       if (
-        prevSettings.exam_mode === "Quadrant" &&
-        (key === "coordinates" || key === "shape")
+        !stimulusStarted &&
+        !inQuadrant &&
+        (key === "stimulus_type" || key === "shape" || key === "speed" || key === "stop")
       ) {
-        sendVideoControllerWebhook(devicePayloadWithoutStimulus(next));
+        console.log("Ignoring stimulus setting until Start:", key);
+        return prevSettings;
+      }
+
+      const next = { ...prevSettings, [key]: value };
+
+      if (inQuadrant && (key === "coordinates" || key === "shape")) {
+        // Require a shape before sending a quadrant coordinate click
+        if (key === "coordinates" && !next.shape) {
+          toast.warn("Select a quadrant shape first");
+          return prevSettings;
+        }
+        sendVideoControllerWebhook(devicePayloadForQuadrant(next));
       }
       return next;
     });
