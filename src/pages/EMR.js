@@ -131,6 +131,7 @@ const EMRpage = () => {
   const sessionStarted = useRef(false);
   const pauseStartTime = useRef(null);
   const [calibrateCounts, setCalibrateCounts] = useState({ left: 0, right: 0 });
+  const [stimulusStarted, setStimulusStarted] = useState(false);
 
   // Pause state
   const [isPaused, setIsPaused] = useState(false);
@@ -1041,6 +1042,10 @@ const EMRpage = () => {
   };
 
   const handleExamModeChange = (mode) => {
+    if (stimulusStarted) {
+      toast.info("Reset calibration to change controls.");
+      return;
+    }
     if (mode === "Quadrant") {
       stopStimulusPlotting();
       setPlottingEnabled(false);
@@ -1113,6 +1118,10 @@ const EMRpage = () => {
   };
 
   const handleCalibrate = () => {
+    if (stimulusStarted) {
+      toast.info("Reset calibration to change controls.");
+      return;
+    }
     if (selectedEye && calibrateCounts[selectedEye] < 2) {
       const newCount = calibrateCounts[selectedEye] + 1;
       updateSetting("calibrate", { eye: selectedEye, count: newCount });
@@ -1123,9 +1132,29 @@ const EMRpage = () => {
     }
   };
 
+  const handleStimulusStart = (stimulusConfig) => {
+    if (stimulusStarted) return;
+    if (!stimulusConfig?.stimulus_type || !stimulusConfig?.shape) {
+      toast.warn("Select both stimulus type and shape before starting");
+      return;
+    }
+    setStimulusStarted(true);
+    setIsPaused(false);
+    setSettings((prev) => ({
+      ...prev,
+      exam_mode: "CenterFocus",
+      stimulus_type: stimulusConfig.stimulus_type,
+      shape: stimulusConfig.shape,
+      speed: stimulusConfig.speed || "slow",
+      stop: false,
+    }));
+    toast.success("Stimulus started");
+  };
+
   const handleResetCalibration = () => {
     const eyeToReset = selectedEye;
     // Full clean slate so the next left/right calibration starts from zero
+    setStimulusStarted(false);
     setCalibrateCounts({ left: 0, right: 0 });
     setSelectedEye(null);
     centerFocusRef.current = null;
@@ -1156,8 +1185,13 @@ const EMRpage = () => {
   // Lock eye switching once calibration has started for the selected eye
   const isEyeLocked =
     !!selectedEye && calibrateCounts[selectedEye] > 0;
+  const controlsLocked = stimulusStarted;
 
   const handleEyeSelect = (eye) => {
+    if (controlsLocked) {
+      toast.info("Reset calibration to change controls.");
+      return false;
+    }
     if (isEyeLocked) {
       toast.info("Reset calibration first before switching eyes.");
       return false;
@@ -1670,7 +1704,7 @@ const EMRpage = () => {
                             <label
                               className="ts-exam-radio"
                               style={
-                                isEyeLocked
+                                isEyeLocked || controlsLocked
                                   ? { opacity: 0.5, cursor: "not-allowed" }
                                   : undefined
                               }
@@ -1681,7 +1715,7 @@ const EMRpage = () => {
                                 name="eye"
                                 value="left"
                                 checked={selectedEye === "left"}
-                                disabled={isEyeLocked}
+                                disabled={isEyeLocked || controlsLocked}
                                 onChange={() => handleEyeSelect("left")}
                               />
                               Left
@@ -1689,7 +1723,7 @@ const EMRpage = () => {
                             <label
                               className="ts-exam-radio"
                               style={
-                                isEyeLocked
+                                isEyeLocked || controlsLocked
                                   ? { opacity: 0.5, cursor: "not-allowed" }
                                   : undefined
                               }
@@ -1700,13 +1734,13 @@ const EMRpage = () => {
                                 name="eye"
                                 value="right"
                                 checked={selectedEye === "right"}
-                                disabled={isEyeLocked}
+                                disabled={isEyeLocked || controlsLocked}
                                 onChange={() => handleEyeSelect("right")}
                               />
                               Right
                             </label>
                           </div>
-                          {!isEyeLocked && (
+                          {!isEyeLocked && !controlsLocked && (
                             <p className="ts-muted" style={{ margin: "0.35rem 0 0", fontSize: "0.75rem" }}>
                               Select left or right, then start calibration. Exam controls unlock after the first calibrate.
                             </p>
@@ -1717,7 +1751,9 @@ const EMRpage = () => {
                             type="button"
                             className="ts-btn ts-btn-primary"
                             disabled={
-                              !selectedEye || calibrateCounts[selectedEye] >= 2
+                              controlsLocked ||
+                              !selectedEye ||
+                              calibrateCounts[selectedEye] >= 2
                             }
                             onClick={handleCalibrate}
                           >
@@ -1727,7 +1763,7 @@ const EMRpage = () => {
                               : "0/2"}
                             )
                           </button>
-                          {isEyeLocked && (
+                          {(isEyeLocked || controlsLocked) && (
                             <button
                               type="button"
                               className="ts-btn ts-btn-danger"
@@ -1743,7 +1779,14 @@ const EMRpage = () => {
                             <div className="ts-exam-inline-field ts-exam-inline-field-stack">
                               <label>Exam Mode</label>
                               <div className="ts-exam-field-box ts-exam-radio-row">
-                                <label className="ts-exam-radio">
+                                <label
+                                  className="ts-exam-radio"
+                                  style={
+                                    controlsLocked
+                                      ? { opacity: 0.5, cursor: "not-allowed" }
+                                      : undefined
+                                  }
+                                >
                                   <input
                                     onChange={() => handleExamModeChange("CenterFocus")}
                                     type="radio"
@@ -1751,10 +1794,18 @@ const EMRpage = () => {
                                     name="examMode"
                                     value="centerFocus"
                                     checked={centerFocus === true}
+                                    disabled={controlsLocked}
                                   />
                                   Center Focus
                                 </label>
-                                <label className="ts-exam-radio">
+                                <label
+                                  className="ts-exam-radio"
+                                  style={
+                                    controlsLocked
+                                      ? { opacity: 0.5, cursor: "not-allowed" }
+                                      : undefined
+                                  }
+                                >
                                   <input
                                     onChange={() => handleExamModeChange("Quadrant")}
                                     type="radio"
@@ -1762,6 +1813,7 @@ const EMRpage = () => {
                                     name="examMode"
                                     value="quadrant"
                                     checked={centerFocus === false}
+                                    disabled={controlsLocked}
                                   />
                                   Quadrant
                                 </label>
@@ -1770,16 +1822,15 @@ const EMRpage = () => {
 
                             {centerFocus ? (
                               <StimulusVideoController
-                                settings={settings}
-                                updateSetting={updateSetting}
-                                isPaused={isPaused}
-                                setIsPaused={setIsPaused}
-                                togglePause={togglePause}
+                                locked={controlsLocked}
+                                onStart={handleStimulusStart}
                               />
                             ) : centerFocus === false ? (
                               <QuadrantTracking
                                 settings={settings}
-                                updateSetting={updateSetting}
+                                updateSetting={
+                                  controlsLocked ? () => {} : updateSetting
+                                }
                               />
                             ) : null}
                           </>
