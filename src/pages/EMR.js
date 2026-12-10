@@ -1285,6 +1285,85 @@ const EMRpage = () => {
 
       const patientEMR = JSON.parse(localStorage.getItem("patientEMR")) || {};
       
+      const emrBedSideData =
+        JSON.parse(localStorage.getItem("emrBedSideData")) || {};
+      const emrTelestrokeExam =
+        JSON.parse(localStorage.getItem("emrTelestrokeExam")) || {};
+
+      // Collect all missing required fields before submit (avoid backend 500)
+      const missing = [];
+
+      if (!patientEMR.Name?.trim()) missing.push("Patient name (Patient Info)");
+      if (!patientEMR.Doctor?.trim()) missing.push("Doctor (Patient Info)");
+      if (!patientEMR.PatientDOB) missing.push("Date of birth (Patient Info)");
+      if (!patientEMR.PatientSex) missing.push("Gender (Patient Info)");
+      if (!patientEMR.ExamDate) missing.push("Exam date (Patient Info)");
+      if (!patientEMR.VisualActivityOD?.trim()) missing.push("Visual OD (Patient Info)");
+      if (!patientEMR.VisualActivityOS?.trim()) missing.push("Visual OS (Patient Info)");
+      if (!patientEMR.RelNeurologicalFinds?.trim()) {
+        missing.push("Neurological findings (Patient Info)");
+      }
+      if (
+        patientEMR.HasAphasia !== true &&
+        patientEMR.HasAphasia !== false
+      ) {
+        missing.push("Has Aphasia Yes/No (Patient Info)");
+      }
+
+      if (!emrBedSideData.smoothPursuitAndSaccadesResult) {
+        missing.push("Smooth pursuit result (Bedside)");
+      }
+      if (
+        emrBedSideData.hasNystagmus !== true &&
+        emrBedSideData.hasNystagmus !== false
+      ) {
+        missing.push("Has nystagmus (Bedside)");
+      }
+      if (!emrBedSideData.gazeType) missing.push("Gaze type (Bedside)");
+      if (!emrBedSideData.extraocularMovementResult) {
+        missing.push("Extraocular movement (Bedside)");
+      }
+      if (!emrBedSideData.nystagmusDegree) {
+        missing.push("Nystagmus degree (Bedside)");
+      }
+      if (
+        emrBedSideData.examTolerated !== true &&
+        emrBedSideData.examTolerated !== false
+      ) {
+        missing.push("Exam tolerated (Bedside)");
+      }
+
+      if (!emrTelestrokeExam.smoothPursuitAndSaccadesResult) {
+        missing.push("Smooth pursuit result (Telestroke)");
+      }
+      if (
+        emrTelestrokeExam.hasNystagmus !== true &&
+        emrTelestrokeExam.hasNystagmus !== false
+      ) {
+        missing.push("Has nystagmus (Telestroke)");
+      }
+      if (!emrTelestrokeExam.gazeType) missing.push("Gaze type (Telestroke)");
+      if (!emrTelestrokeExam.extraocularMovementResult) {
+        missing.push("Extraocular movement (Telestroke)");
+      }
+      if (!emrTelestrokeExam.nystagmusDegree) {
+        missing.push("Nystagmus degree (Telestroke)");
+      }
+      if (
+        emrTelestrokeExam.examTolerated !== true &&
+        emrTelestrokeExam.examTolerated !== false
+      ) {
+        missing.push("Exam tolerated (Telestroke)");
+      }
+
+      if (missing.length > 0) {
+        const preview = missing.slice(0, 4).join("; ");
+        const more =
+          missing.length > 4 ? ` (+${missing.length - 4} more)` : "";
+        toast.error(`Complete missing fields: ${preview}${more}`);
+        return;
+      }
+
       // Age validation: at least 5 years between DOB and Exam Date
       if (patientEMR.PatientDOB && patientEMR.ExamDate) {
         const dob = new Date(patientEMR.PatientDOB);
@@ -1300,17 +1379,6 @@ const EMRpage = () => {
           return;
         }
       }
-
-      // Presence validation for mandatory fields
-      if (!patientEMR.Name || !patientEMR.Doctor || !patientEMR.ExamDate) {
-        toast.error("Mandatory fields missing: Name, Doctor, and Exam Date are required (Patient Info tab).");
-        return;
-      }
-
-      const emrBedSideData =
-        JSON.parse(localStorage.getItem("emrBedSideData")) || {};
-      const emrTelestrokeExam =
-        JSON.parse(localStorage.getItem("emrTelestrokeExam")) || {};
 
       const patientData = {
         patientid: patientid,

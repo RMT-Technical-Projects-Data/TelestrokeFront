@@ -104,21 +104,19 @@ export const submitExamData = async (examData) => {
     // Check if the response status is 201 (Created) and contains success information
     if (response.status === 201 && result) {
       return result; // Return the response data if successful
-    } else {
-      throw new Error(result.error || "Unexpected response format or error from backend");
     }
+
+    return {
+      error:
+        result?.error ||
+        result?.message ||
+        "Unable to save exam data. Please complete all required fields and try again.",
+    };
   } catch (error) {
     console.error("Error submitting exam data:", error);
 
-    // Handle specific error response from the backend
-    if (error.message.includes("Unexpected response")) {
-      return {
-        error: "Unexpected response format or error from backend",
-      };
-    }
-
     // Check if the error is from a failed response
-    if (error.message.includes("Failed to fetch")) {
+    if (error.message?.includes("Failed to fetch")) {
       return {
         error: "An unexpected error occurred. Please check your network and try again.",
       };
