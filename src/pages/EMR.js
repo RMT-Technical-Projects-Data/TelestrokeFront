@@ -1379,6 +1379,11 @@ const EMRpage = () => {
         nextBedsideErrors.visualFieldsOD =
           "Complete all Visual Fields OD (Pass/Fail)";
       }
+      const bedsideOs = emrBedSideData.os || {};
+      if (!bedsideOs.ruq || !bedsideOs.rlq || !bedsideOs.luq || !bedsideOs.llq) {
+        nextBedsideErrors.visualFieldsOS =
+          "Complete all Visual Fields OS (Pass/Fail)";
+      }
 
       const nextTeleErrors = {};
       if (!emrTelestrokeExam.smoothPursuitAndSaccadesResult) {
@@ -1409,6 +1414,11 @@ const EMRpage = () => {
       if (!teleOd.ruq || !teleOd.rlq || !teleOd.luq || !teleOd.llq) {
         nextTeleErrors.visualFieldsOD =
           "Complete all Visual Fields OD (Pass/Fail)";
+      }
+      const teleOs = emrTelestrokeExam.os || {};
+      if (!teleOs.ruq || !teleOs.rlq || !teleOs.luq || !teleOs.llq) {
+        nextTeleErrors.visualFieldsOS =
+          "Complete all Visual Fields OS (Pass/Fail)";
       }
 
       const hasPatientErrors = Object.keys(nextPatientErrors).length > 0;

@@ -33,6 +33,7 @@ function EMR_TelestrokeExam({ fieldErrors = {}, onClearFieldError }) {
     // Strip prefix for state mapping if it exists
     const stateName = name.startsWith("tele-") ? name.replace("tele-", "") : name;
     if (stateName.startsWith("od-")) clearError("visualFieldsOD");
+    else if (stateName.startsWith("os-")) clearError("visualFieldsOS");
     else clearError(stateName);
 
     if (type === "radio") {
@@ -344,7 +345,7 @@ function EMR_TelestrokeExam({ fieldErrors = {}, onClearFieldError }) {
             </div>
             <FieldError name="examTolerated" />
           </div>
-          <div className="basis-2/4">
+          <div className={`basis-2/4${fieldErrors.visualFieldsOS ? " ts-exam-field-invalid" : ""}`}>
             <p className="text-center font-bold">Visual Fields: OS</p>
             <div>
               <div className="mt-2">
@@ -430,6 +431,7 @@ function EMR_TelestrokeExam({ fieldErrors = {}, onClearFieldError }) {
                 </div>
               </div>
             </div>
+            <FieldError name="visualFieldsOS" />
           </div>
         </div>
       </div>
