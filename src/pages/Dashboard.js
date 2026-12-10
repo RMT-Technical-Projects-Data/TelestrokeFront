@@ -108,7 +108,7 @@ function Dashboard() {
     const fetchAppointments = async () => {
       try {
         const Doctor = localStorage.getItem("Doctor");
-        const result = await getAllAppointments(Doctor);
+        const result = await getAllAppointments(Doctor, { includeComplete: true });
         const data = parseAppointmentList(result);
         setAppointments(data);
 

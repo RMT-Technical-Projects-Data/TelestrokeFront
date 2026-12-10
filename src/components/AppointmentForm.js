@@ -51,7 +51,8 @@ const AppointmentForm = ({ close, saveAppointment }) => {
     try {
       // Fetch ALL appointments (without doctor filter) to ensure global uniqueness 
       // as confirmed by the database unique index on ID field
-      const result = await getAllAppointments();
+      // Include completed so new IDs stay unique against historical max
+      const result = await getAllAppointments("", { includeComplete: true });
       let maxID = 0;
       let appointments = [];
 

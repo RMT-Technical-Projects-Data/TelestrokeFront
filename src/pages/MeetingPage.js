@@ -31,13 +31,20 @@ const MeetingPage = () => {
 
   const refreshAppointments = async ({ updateId = true } = {}) => {
     try {
-      const result = await getAllAppointments(doctor);
-      const list = parseAppointmentList(result);
+      // List hides completed; ID generation needs the full set for uniqueness
+      const [activeResult, allResult] = await Promise.all([
+        getAllAppointments(doctor),
+        updateId
+          ? getAllAppointments(doctor, { includeComplete: true })
+          : Promise.resolve(null),
+      ]);
+      const list = parseAppointmentList(activeResult);
       setAppointments(list);
       if (!updateId) return;
+      const allList = parseAppointmentList(allResult);
       let maxID = 0;
-      if (list.length > 0) {
-        maxID = Math.max(...list.map((appt) => parseInt(appt.ID, 10) || 0));
+      if (allList.length > 0) {
+        maxID = Math.max(...allList.map((appt) => parseInt(appt.ID, 10) || 0));
       }
       setPatientID(String(maxID + 1).padStart(5, "0"));
     } catch (error) {

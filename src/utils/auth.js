@@ -18,11 +18,16 @@ export const AppointmentFormSubmit = async (appointmentData) => {
 
 
 // Function to fetch all appointments with optional doctor name
-export const getAllAppointments = async (Doctor = '') => {
+// Completed meetings are hidden by default; pass { includeComplete: true } when needed
+export const getAllAppointments = async (Doctor = '', options = {}) => {
   try {
-    // If a doctor name is provided, include it as a query parameter
-    const url = Doctor ? `/api/appointments?Doctor=${Doctor}` : '/api/appointments';
-    
+    const params = new URLSearchParams();
+    if (Doctor) params.set("Doctor", Doctor);
+    if (options.includeComplete) params.set("includeComplete", "true");
+
+    const query = params.toString();
+    const url = query ? `/api/appointments?${query}` : "/api/appointments";
+
     // Make the GET request to the backend
     const { data } = await client.get(url); // Adjust the endpoint as necessary
     return data; // Return the fetched appointment data
