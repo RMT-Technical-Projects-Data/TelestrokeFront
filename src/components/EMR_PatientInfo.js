@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
+import { toast } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 
-export default function EMR_PatientInfo() {
+export default function EMR_PatientInfo({ fieldErrors = {}, onClearFieldError }) {
   const [patientEMR, setPatientEMR] = useState(() => {
     const saved = localStorage.getItem("patientEMR");
     if (saved) return JSON.parse(saved);
@@ -17,7 +17,7 @@ export default function EMR_PatientInfo() {
       VisualActivityOS: "",
       RelNeurologicalFinds: "",
       HasAphasia: "",
-      AphasiaText: ""
+      AphasiaText: "",
     };
   });
 
@@ -26,14 +26,19 @@ export default function EMR_PatientInfo() {
     localStorage.setItem("patientEMR", JSON.stringify(patientEMR));
   }, [patientEMR]);
 
+  const clearError = (name) => {
+    onClearFieldError?.(name);
+  };
+
   const handleChange = (e) => {
     const { name, value, type } = e.target;
     const today = new Date().toISOString().split("T")[0];
+    clearError(name);
 
     if (type === "radio" && name === "HasAphasia") {
       setPatientEMR((prevState) => ({
         ...prevState,
-        [name]: value === "true"
+        [name]: value === "true",
       }));
     } else if (name === "PatientDOB") {
       if (value > today) {
@@ -62,7 +67,7 @@ export default function EMR_PatientInfo() {
     } else {
       setPatientEMR((prevState) => ({
         ...prevState,
-        [name]: value
+        [name]: value,
       }));
     }
   };
@@ -85,6 +90,11 @@ export default function EMR_PatientInfo() {
     return true;
   };
 
+  const FieldError = ({ name }) =>
+    fieldErrors[name] ? (
+      <p className="ts-field-error">{fieldErrors[name]}</p>
+    ) : null;
+
   return (
     <div className="ts-exam-patient">
       <div className="ts-exam-patient-row">
@@ -92,7 +102,7 @@ export default function EMR_PatientInfo() {
           <label htmlFor="patient-name">Patient</label>
           <input
             id="patient-name"
-            className="ts-input"
+            className={`ts-input${fieldErrors.Name ? " is-invalid" : ""}`}
             type="text"
             name="Name"
             value={patientEMR.Name}
@@ -100,12 +110,13 @@ export default function EMR_PatientInfo() {
             maxLength={30}
             placeholder="Name"
           />
+          <FieldError name="Name" />
         </div>
         <div className="ts-exam-inline-field">
           <label htmlFor="patient-doctor">Doctor</label>
           <input
             id="patient-doctor"
-            className="ts-input"
+            className={`ts-input${fieldErrors.Doctor ? " is-invalid" : ""}`}
             type="text"
             name="Doctor"
             value={patientEMR.Doctor}
@@ -113,23 +124,25 @@ export default function EMR_PatientInfo() {
             readOnly
             placeholder="Doctor"
           />
+          <FieldError name="Doctor" />
         </div>
         <div className="ts-exam-inline-field">
           <label htmlFor="patient-dob">DOB</label>
           <input
             id="patient-dob"
-            className="ts-input"
+            className={`ts-input${fieldErrors.PatientDOB ? " is-invalid" : ""}`}
             type="date"
             name="PatientDOB"
             value={patientEMR.PatientDOB}
             onChange={handleChange}
           />
+          <FieldError name="PatientDOB" />
         </div>
         <div className="ts-exam-inline-field">
           <label htmlFor="patient-sex">Gender</label>
           <select
             id="patient-sex"
-            className="ts-input"
+            className={`ts-input${fieldErrors.PatientSex ? " is-invalid" : ""}`}
             name="PatientSex"
             value={patientEMR.PatientSex}
             onChange={handleChange}
@@ -138,6 +151,7 @@ export default function EMR_PatientInfo() {
             <option>Female</option>
             <option>Other</option>
           </select>
+          <FieldError name="PatientSex" />
         </div>
       </div>
 
@@ -146,18 +160,19 @@ export default function EMR_PatientInfo() {
           <label htmlFor="exam-date">Exam Date</label>
           <input
             id="exam-date"
-            className="ts-input"
+            className={`ts-input${fieldErrors.ExamDate ? " is-invalid" : ""}`}
             type="date"
             name="ExamDate"
             value={patientEMR.ExamDate}
             onChange={handleChange}
           />
+          <FieldError name="ExamDate" />
         </div>
         <div className="ts-exam-inline-field">
           <label htmlFor="visual-od">Visual</label>
           <input
             id="visual-od"
-            className="ts-input"
+            className={`ts-input${fieldErrors.VisualActivityOD ? " is-invalid" : ""}`}
             type="text"
             name="VisualActivityOD"
             value={patientEMR.VisualActivityOD}
@@ -165,8 +180,9 @@ export default function EMR_PatientInfo() {
             placeholder="OD"
             maxLength={30}
           />
+          <FieldError name="VisualActivityOD" />
           <input
-            className="ts-input"
+            className={`ts-input${fieldErrors.VisualActivityOS ? " is-invalid" : ""}`}
             type="text"
             name="VisualActivityOS"
             value={patientEMR.VisualActivityOS}
@@ -174,16 +190,20 @@ export default function EMR_PatientInfo() {
             placeholder="OS"
             maxLength={30}
           />
+          <FieldError name="VisualActivityOS" />
         </div>
         <div className="ts-exam-inline-field ts-exam-inline-field-grow">
           <textarea
-            className="ts-input ts-exam-textarea"
+            className={`ts-input ts-exam-textarea${
+              fieldErrors.RelNeurologicalFinds ? " is-invalid" : ""
+            }`}
             name="RelNeurologicalFinds"
             value={patientEMR.RelNeurologicalFinds}
             onChange={handleChange}
             placeholder="Neurological Findings"
             maxLength={50}
           />
+          <FieldError name="RelNeurologicalFinds" />
         </div>
         <div className="ts-exam-inline-field ts-exam-inline-field-grow">
           <textarea
@@ -194,7 +214,11 @@ export default function EMR_PatientInfo() {
             placeholder="Aphasia Text"
             maxLength={50}
           />
-          <div className="ts-exam-radio-row">
+          <div
+            className={`ts-exam-radio-row${
+              fieldErrors.HasAphasia ? " is-invalid" : ""
+            }`}
+          >
             <label className="ts-exam-radio">
               <input
                 type="radio"
@@ -216,6 +240,7 @@ export default function EMR_PatientInfo() {
               No
             </label>
           </div>
+          <FieldError name="HasAphasia" />
         </div>
       </div>
     </div>

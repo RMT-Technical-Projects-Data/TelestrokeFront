@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-function EMR_BedSide() {
+function EMR_BedSide({ fieldErrors = {}, onClearFieldError }) {
   const [formData, setFormData] = useState(() => {
     const saved = localStorage.getItem("emrBedSideData");
     return saved ? JSON.parse(saved) : {
@@ -22,11 +22,20 @@ function EMR_BedSide() {
     localStorage.setItem("emrBedSideData", JSON.stringify(formData));
   }, [formData]);
 
+  const clearError = (name) => onClearFieldError?.(name);
+
+  const FieldError = ({ name }) =>
+    fieldErrors[name] ? <p className="ts-field-error">{fieldErrors[name]}</p> : null;
+
   const handleChange = (e) => {
     let { name, type, value, checked } = e.target;
 
     // Strip prefix for state mapping if it exists
     const stateName = name.startsWith("bedside-") ? name.replace("bedside-", "") : name;
+    const errorKey = stateName.startsWith("od-") || stateName.startsWith("os-")
+      ? stateName
+      : stateName;
+    clearError(errorKey);
 
     if (type === "radio") {
       if (stateName.startsWith("od") || stateName.startsWith("os")) {
@@ -63,7 +72,7 @@ function EMR_BedSide() {
       <div className="ts-exam-form-compact-grid">
         <div className="flex flex-row gap-8 justify-between">
           <div className="basis-2/4">
-            <div className="flex items-center gap-4 mb-2">
+            <div className={`flex items-center gap-4 mb-2${fieldErrors.smoothPursuitAndSaccadesResult ? " ts-exam-field-invalid" : ""}`}>
               <p className="font-bold text-lg">Smooth Pursuit and Saccades</p>
               <div className="flex items-center gap-1">
                 <input
@@ -88,6 +97,7 @@ function EMR_BedSide() {
                 <label className="cursor-pointer">Abnormal</label>
               </div>
             </div>
+            <FieldError name="smoothPursuitAndSaccadesResult" />
             <textarea
               className="h-20 block w-[100%] border border-gray-300 rounded p-2"
               name="smoothPursuitAndSaccadesDescription"
@@ -96,7 +106,7 @@ function EMR_BedSide() {
               onChange={handleChange}
             />
           </div>
-          <div className="basis-1/4">
+          <div className={`basis-1/4${fieldErrors.hasNystagmus ? " ts-exam-field-invalid" : ""}`}>
             <p className="font-bold">Has Nystagmus</p>
             <div>
               <input
@@ -120,8 +130,9 @@ function EMR_BedSide() {
               />
               <label>No</label>
             </div>
+            <FieldError name="hasNystagmus" />
           </div>
-          <div className="basis-1/4">
+          <div className={`basis-1/4${fieldErrors.gazeType ? " ts-exam-field-invalid" : ""}`}>
             <p className="font-bold">Gaze Type</p>
             <div>
               <input
@@ -145,6 +156,7 @@ function EMR_BedSide() {
               />
               <label>Dysconjugate</label>
             </div>
+            <FieldError name="gazeType" />
           </div>
           <div className="basis-2/4">
             <p className="text-center font-bold">Visual Fields: OD</p>
@@ -236,7 +248,7 @@ function EMR_BedSide() {
         </div>
         <div className="flex flex-row gap-8 justify-between">
           <div className="basis-2/4">
-            <div className="flex items-center gap-4 mb-2">
+            <div className={`flex items-center gap-4 mb-2${fieldErrors.extraocularMovementResult ? " ts-exam-field-invalid" : ""}`}>
               <p className="font-bold text-lg">Extraocular Movement</p>
               <div className="flex items-center gap-1">
                 <input
@@ -261,6 +273,7 @@ function EMR_BedSide() {
                 <label className="cursor-pointer">Abnormal</label>
               </div>
             </div>
+            <FieldError name="extraocularMovementResult" />
             <textarea
               className="h-20 block w-[100%] border border-gray-300 rounded p-2"
               name="extraocularMovementDescription"
@@ -269,7 +282,7 @@ function EMR_BedSide() {
               onChange={handleChange}
             />
           </div>
-          <div className="basis-1/4">
+          <div className={`basis-1/4${fieldErrors.nystagmusDegree ? " ts-exam-field-invalid" : ""}`}>
             <span className="w-16" style={{ fontWeight: 'bold' }}>Nystagmus Degree</span>
             <div>
               <input
@@ -304,8 +317,9 @@ function EMR_BedSide() {
               />
               <label>Third</label>
             </div>
+            <FieldError name="nystagmusDegree" />
           </div>
-          <div className="basis-1/4">
+          <div className={`basis-1/4${fieldErrors.examTolerated ? " ts-exam-field-invalid" : ""}`}>
             <span className="w-16" style={{ fontWeight: 'bold' }}>Exam Tolerated</span>
             <div>
               <input
@@ -329,6 +343,7 @@ function EMR_BedSide() {
               />
               <label>No</label>
             </div>
+            <FieldError name="examTolerated" />
           </div>
           <div className="basis-2/4">
             <p className="text-center font-bold">Visual Fields: OS</p>

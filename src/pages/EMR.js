@@ -34,6 +34,17 @@ const EMRpage = () => {
   const [deviceFeedLive, setDeviceFeedLive] = useState(false);
   const [centerFocus, setCenterFocus] = useState(null);
   const [tab, setTab] = useState(0);
+  const [patientFieldErrors, setPatientFieldErrors] = useState({});
+  const [bedsideFieldErrors, setBedsideFieldErrors] = useState({});
+  const [teleFieldErrors, setTeleFieldErrors] = useState({});
+
+  const clearFieldError = (setter) => (name) =>
+    setter((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   const [settings, setSettings] = useState({
     eye_camera_control: "",
     exam_mode: "",
@@ -1272,6 +1283,16 @@ const EMRpage = () => {
     return true;
   };
 
+  const clearExamFormData = () => {
+    localStorage.removeItem("patientEMR");
+    localStorage.removeItem("emrBedSideData");
+    localStorage.removeItem("emrTelestrokeExam");
+    localStorage.removeItem("patientName");
+    setPatientFieldErrors({});
+    setBedsideFieldErrors({});
+    setTeleFieldErrors({});
+  };
+
   const handleSave = async () => {
     try {
       // Save any active session first
@@ -1290,78 +1311,24 @@ const EMRpage = () => {
       const emrTelestrokeExam =
         JSON.parse(localStorage.getItem("emrTelestrokeExam")) || {};
 
-      // Collect all missing required fields before submit (avoid backend 500)
-      const missing = [];
-
-      if (!patientEMR.Name?.trim()) missing.push("Patient name (Patient Info)");
-      if (!patientEMR.Doctor?.trim()) missing.push("Doctor (Patient Info)");
-      if (!patientEMR.PatientDOB) missing.push("Date of birth (Patient Info)");
-      if (!patientEMR.PatientSex) missing.push("Gender (Patient Info)");
-      if (!patientEMR.ExamDate) missing.push("Exam date (Patient Info)");
-      if (!patientEMR.VisualActivityOD?.trim()) missing.push("Visual OD (Patient Info)");
-      if (!patientEMR.VisualActivityOS?.trim()) missing.push("Visual OS (Patient Info)");
+      // Patient Info: field-level errors on the form
+      const nextPatientErrors = {};
+      if (!patientEMR.Name?.trim()) nextPatientErrors.Name = "Patient name is required";
+      if (!patientEMR.Doctor?.trim()) nextPatientErrors.Doctor = "Doctor is required";
+      if (!patientEMR.PatientDOB) nextPatientErrors.PatientDOB = "Date of birth is required";
+      if (!patientEMR.PatientSex) nextPatientErrors.PatientSex = "Gender is required";
+      if (!patientEMR.ExamDate) nextPatientErrors.ExamDate = "Exam date is required";
+      if (!patientEMR.VisualActivityOD?.trim()) {
+        nextPatientErrors.VisualActivityOD = "Visual OD is required";
+      }
+      if (!patientEMR.VisualActivityOS?.trim()) {
+        nextPatientErrors.VisualActivityOS = "Visual OS is required";
+      }
       if (!patientEMR.RelNeurologicalFinds?.trim()) {
-        missing.push("Neurological findings (Patient Info)");
+        nextPatientErrors.RelNeurologicalFinds = "Neurological findings are required";
       }
-      if (
-        patientEMR.HasAphasia !== true &&
-        patientEMR.HasAphasia !== false
-      ) {
-        missing.push("Has Aphasia Yes/No (Patient Info)");
-      }
-
-      if (!emrBedSideData.smoothPursuitAndSaccadesResult) {
-        missing.push("Smooth pursuit result (Bedside)");
-      }
-      if (
-        emrBedSideData.hasNystagmus !== true &&
-        emrBedSideData.hasNystagmus !== false
-      ) {
-        missing.push("Has nystagmus (Bedside)");
-      }
-      if (!emrBedSideData.gazeType) missing.push("Gaze type (Bedside)");
-      if (!emrBedSideData.extraocularMovementResult) {
-        missing.push("Extraocular movement (Bedside)");
-      }
-      if (!emrBedSideData.nystagmusDegree) {
-        missing.push("Nystagmus degree (Bedside)");
-      }
-      if (
-        emrBedSideData.examTolerated !== true &&
-        emrBedSideData.examTolerated !== false
-      ) {
-        missing.push("Exam tolerated (Bedside)");
-      }
-
-      if (!emrTelestrokeExam.smoothPursuitAndSaccadesResult) {
-        missing.push("Smooth pursuit result (Telestroke)");
-      }
-      if (
-        emrTelestrokeExam.hasNystagmus !== true &&
-        emrTelestrokeExam.hasNystagmus !== false
-      ) {
-        missing.push("Has nystagmus (Telestroke)");
-      }
-      if (!emrTelestrokeExam.gazeType) missing.push("Gaze type (Telestroke)");
-      if (!emrTelestrokeExam.extraocularMovementResult) {
-        missing.push("Extraocular movement (Telestroke)");
-      }
-      if (!emrTelestrokeExam.nystagmusDegree) {
-        missing.push("Nystagmus degree (Telestroke)");
-      }
-      if (
-        emrTelestrokeExam.examTolerated !== true &&
-        emrTelestrokeExam.examTolerated !== false
-      ) {
-        missing.push("Exam tolerated (Telestroke)");
-      }
-
-      if (missing.length > 0) {
-        const preview = missing.slice(0, 4).join("; ");
-        const more =
-          missing.length > 4 ? ` (+${missing.length - 4} more)` : "";
-        toast.error(`Complete missing fields: ${preview}${more}`);
-        return;
+      if (patientEMR.HasAphasia !== true && patientEMR.HasAphasia !== false) {
+        nextPatientErrors.HasAphasia = "Select Yes or No for aphasia";
       }
 
       // Age validation: at least 5 years between DOB and Exam Date
@@ -1375,10 +1342,90 @@ const EMRpage = () => {
           ageAtExam--;
         }
         if (ageAtExam < 5) {
-          toast.error("Patient must be at least 5 years old on the exam date (Patient Info tab).");
-          return;
+          nextPatientErrors.PatientDOB =
+            "Patient must be at least 5 years old on the exam date";
+          nextPatientErrors.ExamDate =
+            "Patient must be at least 5 years old on the exam date";
         }
       }
+
+      const nextBedsideErrors = {};
+      if (!emrBedSideData.smoothPursuitAndSaccadesResult) {
+        nextBedsideErrors.smoothPursuitAndSaccadesResult = "Select Normal or Abnormal";
+      }
+      if (
+        emrBedSideData.hasNystagmus !== true &&
+        emrBedSideData.hasNystagmus !== false
+      ) {
+        nextBedsideErrors.hasNystagmus = "Select Yes or No";
+      }
+      if (!emrBedSideData.gazeType) {
+        nextBedsideErrors.gazeType = "Select gaze type";
+      }
+      if (!emrBedSideData.extraocularMovementResult) {
+        nextBedsideErrors.extraocularMovementResult = "Select Normal or Abnormal";
+      }
+      if (!emrBedSideData.nystagmusDegree) {
+        nextBedsideErrors.nystagmusDegree = "Select nystagmus degree";
+      }
+      if (
+        emrBedSideData.examTolerated !== true &&
+        emrBedSideData.examTolerated !== false
+      ) {
+        nextBedsideErrors.examTolerated = "Select Yes or No";
+      }
+
+      const nextTeleErrors = {};
+      if (!emrTelestrokeExam.smoothPursuitAndSaccadesResult) {
+        nextTeleErrors.smoothPursuitAndSaccadesResult = "Select Normal or Abnormal";
+      }
+      if (
+        emrTelestrokeExam.hasNystagmus !== true &&
+        emrTelestrokeExam.hasNystagmus !== false
+      ) {
+        nextTeleErrors.hasNystagmus = "Select Yes or No";
+      }
+      if (!emrTelestrokeExam.gazeType) {
+        nextTeleErrors.gazeType = "Select gaze type";
+      }
+      if (!emrTelestrokeExam.extraocularMovementResult) {
+        nextTeleErrors.extraocularMovementResult = "Select Normal or Abnormal";
+      }
+      if (!emrTelestrokeExam.nystagmusDegree) {
+        nextTeleErrors.nystagmusDegree = "Select nystagmus degree";
+      }
+      if (
+        emrTelestrokeExam.examTolerated !== true &&
+        emrTelestrokeExam.examTolerated !== false
+      ) {
+        nextTeleErrors.examTolerated = "Select Yes or No";
+      }
+
+      const hasPatientErrors = Object.keys(nextPatientErrors).length > 0;
+      const hasBedsideErrors = Object.keys(nextBedsideErrors).length > 0;
+      const hasTeleErrors = Object.keys(nextTeleErrors).length > 0;
+
+      setPatientFieldErrors(nextPatientErrors);
+      setBedsideFieldErrors(nextBedsideErrors);
+      setTeleFieldErrors(nextTeleErrors);
+
+      if (hasPatientErrors || hasBedsideErrors || hasTeleErrors) {
+        if (hasPatientErrors) {
+          setTab(0);
+          toast.error("Fix the highlighted Patient Info fields");
+        } else if (hasBedsideErrors) {
+          setTab(1);
+          toast.error("Fix the highlighted Bedside Exam fields");
+        } else {
+          setTab(2);
+          toast.error("Fix the highlighted Telestroke Exam fields");
+        }
+        return;
+      }
+
+      setPatientFieldErrors({});
+      setBedsideFieldErrors({});
+      setTeleFieldErrors({});
 
       const patientData = {
         patientid: patientid,
@@ -1553,11 +1600,13 @@ const EMRpage = () => {
           // We don't block the user if status update fails, as the EMR data is already saved
         }
 
+        // Keep patient / bedside / telestroke form data so another exam can reuse it.
+        // Forms are cleared only when the meeting ends.
         toast.success("Exam data saved successfully and appointment completed!");
-        localStorage.removeItem("patientEMR");
-        localStorage.removeItem("emrBedSideData");
-        localStorage.removeItem("emrTelestrokeExam");
         setTrackingSessions([]);
+        setPatientFieldErrors({});
+        setBedsideFieldErrors({});
+        setTeleFieldErrors({});
       }
     } catch (error) {
       console.error("Error submitting exam data:", error);
@@ -1607,6 +1656,7 @@ const EMRpage = () => {
               <VideoCall
                 setMeetingJoined={setMeetingJoined}
                 onDeviceFeedLive={setDeviceFeedLive}
+                onMeetingLeave={clearExamFormData}
                 role="doctor"
               />
             </div>
@@ -1965,13 +2015,22 @@ const EMRpage = () => {
               </div>
               <div className="ts-exam-form-body">
                 <div className={tab === 0 ? "block" : "hidden"}>
-                  <EMRPatientInfo />
+                  <EMRPatientInfo
+                    fieldErrors={patientFieldErrors}
+                    onClearFieldError={clearFieldError(setPatientFieldErrors)}
+                  />
                 </div>
                 <div className={tab === 1 ? "block" : "hidden"}>
-                  <EMRBedSide />
+                  <EMRBedSide
+                    fieldErrors={bedsideFieldErrors}
+                    onClearFieldError={clearFieldError(setBedsideFieldErrors)}
+                  />
                 </div>
                 <div className={tab === 2 ? "block" : "hidden"}>
-                  <EMRTelestrokeExam />
+                  <EMRTelestrokeExam
+                    fieldErrors={teleFieldErrors}
+                    onClearFieldError={clearFieldError(setTeleFieldErrors)}
+                  />
                 </div>
               </div>
             </div>
