@@ -1374,6 +1374,11 @@ const EMRpage = () => {
       ) {
         nextBedsideErrors.examTolerated = "Select Yes or No";
       }
+      const bedsideOd = emrBedSideData.od || {};
+      if (!bedsideOd.ruq || !bedsideOd.rlq || !bedsideOd.luq || !bedsideOd.llq) {
+        nextBedsideErrors.visualFieldsOD =
+          "Complete all Visual Fields OD (Pass/Fail)";
+      }
 
       const nextTeleErrors = {};
       if (!emrTelestrokeExam.smoothPursuitAndSaccadesResult) {
@@ -1399,6 +1404,11 @@ const EMRpage = () => {
         emrTelestrokeExam.examTolerated !== false
       ) {
         nextTeleErrors.examTolerated = "Select Yes or No";
+      }
+      const teleOd = emrTelestrokeExam.od || {};
+      if (!teleOd.ruq || !teleOd.rlq || !teleOd.luq || !teleOd.llq) {
+        nextTeleErrors.visualFieldsOD =
+          "Complete all Visual Fields OD (Pass/Fail)";
       }
 
       const hasPatientErrors = Object.keys(nextPatientErrors).length > 0;

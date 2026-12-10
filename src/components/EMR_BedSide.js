@@ -32,10 +32,8 @@ function EMR_BedSide({ fieldErrors = {}, onClearFieldError }) {
 
     // Strip prefix for state mapping if it exists
     const stateName = name.startsWith("bedside-") ? name.replace("bedside-", "") : name;
-    const errorKey = stateName.startsWith("od-") || stateName.startsWith("os-")
-      ? stateName
-      : stateName;
-    clearError(errorKey);
+    if (stateName.startsWith("od-")) clearError("visualFieldsOD");
+    else clearError(stateName);
 
     if (type === "radio") {
       if (stateName.startsWith("od") || stateName.startsWith("os")) {
@@ -158,7 +156,7 @@ function EMR_BedSide({ fieldErrors = {}, onClearFieldError }) {
             </div>
             <FieldError name="gazeType" />
           </div>
-          <div className="basis-2/4">
+          <div className={`basis-2/4${fieldErrors.visualFieldsOD ? " ts-exam-field-invalid" : ""}`}>
             <p className="text-center font-bold">Visual Fields: OD</p>
             <div>
               <div className="mt-2">
@@ -244,6 +242,7 @@ function EMR_BedSide({ fieldErrors = {}, onClearFieldError }) {
                 </div>
               </div>
             </div>
+            <FieldError name="visualFieldsOD" />
           </div>
         </div>
         <div className="flex flex-row gap-8 justify-between">
