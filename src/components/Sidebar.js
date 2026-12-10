@@ -61,7 +61,9 @@ const Sidebar = ({
   return (
     <aside className={`ts-rail ${isOpen ? "is-open" : "is-collapsed"} ${lockNavigation ? "is-nav-locked" : ""}`}>
       <div className="ts-rail-logo">
-        <img src={logo} alt="Telestroke" />
+        <div className="ts-rail-logo-clip">
+          <img src={logo} alt="Telestroke" />
+        </div>
       </div>
       <nav className="ts-rail-nav custom-scrollbar">
         {groups.map((group) => (

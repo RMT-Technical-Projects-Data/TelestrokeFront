@@ -106,6 +106,14 @@ code {
   flex-shrink: 0;
 }
 
+.ts-rail-logo-clip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .ts-rail-logo img {
   display: block;
   height: 42px;
@@ -124,10 +132,16 @@ code {
   padding: 0.85rem 0.4rem;
 }
 
+/* Collapsed: show icon only — clip away the "TeleStroke" wordmark */
+.ts-shell.is-rail-collapsed .ts-rail-logo-clip {
+  width: 40px;
+  justify-content: flex-start;
+}
+
 .ts-shell.is-rail-collapsed .ts-rail-logo img {
-  height: 32px;
+  height: 36px;
   width: auto;
-  max-width: 44px;
+  max-width: none;
   object-fit: contain;
   object-position: left center;
 }
