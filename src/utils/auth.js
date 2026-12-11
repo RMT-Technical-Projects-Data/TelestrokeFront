@@ -17,13 +17,15 @@ export const AppointmentFormSubmit = async (appointmentData) => {
 };
 
 
-// Function to fetch all appointments with optional doctor name
-// Completed meetings are hidden by default; pass { includeComplete: true } when needed
+// Function to fetch all appointments with optional doctor name.
+// Web shows completed by default. Pass { includeComplete: false } to hide them.
+// Device API (Dev_ID/DeviceID) never returns completed on the backend.
 export const getAllAppointments = async (Doctor = '', options = {}) => {
   try {
     const params = new URLSearchParams();
     if (Doctor) params.set("Doctor", Doctor);
-    if (options.includeComplete) params.set("includeComplete", "true");
+    if (options.includeComplete === true) params.set("includeComplete", "true");
+    if (options.includeComplete === false) params.set("includeComplete", "false");
 
     const query = params.toString();
     const url = query ? `/api/appointments?${query}` : "/api/appointments";

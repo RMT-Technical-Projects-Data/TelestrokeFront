@@ -31,17 +31,12 @@ const MeetingPage = () => {
 
   const refreshAppointments = async ({ updateId = true } = {}) => {
     try {
-      // List hides completed; ID generation needs the full set for uniqueness
-      const [activeResult, allResult] = await Promise.all([
-        getAllAppointments(doctor),
-        updateId
-          ? getAllAppointments(doctor, { includeComplete: true })
-          : Promise.resolve(null),
-      ]);
-      const list = parseAppointmentList(activeResult);
+      // Web list includes completed; device-side API still excludes them.
+      const allResult = await getAllAppointments(doctor, { includeComplete: true });
+      const list = parseAppointmentList(allResult);
       setAppointments(list);
       if (!updateId) return;
-      const allList = parseAppointmentList(allResult);
+      const allList = list;
       let maxID = 0;
       if (allList.length > 0) {
         maxID = Math.max(...allList.map((appt) => parseInt(appt.ID, 10) || 0));

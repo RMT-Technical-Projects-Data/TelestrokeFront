@@ -45,7 +45,7 @@ const AppointmentTable = ({ addAppointment, hideHeader = false, reloadKey = 0 })
   const loadAppointments = async () => {
     try {
       const Doctor = localStorage.getItem("Doctor");
-      const result = await getAllAppointments(Doctor);
+      const result = await getAllAppointments(Doctor, { includeComplete: true });
       setAppointmentsData(parseAppointmentList(result));
     } catch (error) {
       console.error("Error fetching appointments:", error);
