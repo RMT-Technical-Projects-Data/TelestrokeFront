@@ -1,8 +1,17 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
-import { LayoutDashboard, Calendar, Video, FileText, Users, Settings } from "lucide-react";
+import {
+  LayoutDashboard,
+  Calendar,
+  Video,
+  FileText,
+  Users,
+  Settings,
+  BookOpen,
+} from "lucide-react";
 import logo from "../assets/Telestroke-logo-rail.png";
 import UserProfileBadge from "./UserProfileBadge";
+import { getUserManualUrl } from "../utils/userManual";
 
 const clinicianNav = [
   {
@@ -15,6 +24,17 @@ const clinicianNav = [
       { page: "APPOINTMENTS", to: "/appointment", icon: Calendar, text: "Appointments" },
       { page: "PATIENTS", to: "/meeting", icon: Video, text: "Meeting" },
       { page: "EMR", to: "/emr", icon: FileText, text: "EMR Reports" },
+    ],
+  },
+  {
+    label: "Help",
+    items: [
+      {
+        page: "MANUAL",
+        icon: BookOpen,
+        text: "User Manual",
+        external: true,
+      },
     ],
   },
   {
@@ -31,6 +51,17 @@ const adminNav = [
   {
     label: "Management",
     items: [{ page: "USERS", to: "/userManagement", icon: Users, text: "Users" }],
+  },
+  {
+    label: "Help",
+    items: [
+      {
+        page: "MANUAL",
+        icon: BookOpen,
+        text: "User Manual",
+        external: true,
+      },
+    ],
   },
   {
     label: "System",
@@ -71,6 +102,22 @@ const Sidebar = ({
             <div className="ts-nav-label">{group.label}</div>
             {group.items.map((item) => {
               const Icon = item.icon;
+              if (item.external) {
+                return (
+                  <a
+                    key={item.page}
+                    href={getUserManualUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={item.text}
+                    className="ts-nav-item"
+                    onClick={() => onClose?.()}
+                  >
+                    <Icon size={18} />
+                    <span>{item.text}</span>
+                  </a>
+                );
+              }
               return (
                 <NavLink
                   key={item.page}

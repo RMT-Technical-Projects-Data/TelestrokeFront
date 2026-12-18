@@ -5,8 +5,10 @@ import { Eye, EyeOff } from "lucide-react";
 import { getApiBaseUrl } from "../api/client";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import { BookOpen } from "lucide-react";
 import logo from "../assets/Telestroke-logo.png";
 import brandBg from "../assets/bg.jpg";
+import { getUserManualUrl } from "../utils/userManual";
 
 const Login = () => {
   const [username, setUsername] = useState("");
@@ -175,6 +177,16 @@ const Login = () => {
                 {isLoading ? "Logging in..." : "Login"}
               </button>
             </form>
+
+            <a
+              className="ts-auth-help-link"
+              href={getUserManualUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <BookOpen size={16} aria-hidden="true" />
+              User Manual
+            </a>
           </div>
         </div>
       </div>

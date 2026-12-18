@@ -1615,6 +1615,25 @@ code {
   cursor: not-allowed;
 }
 
+.ts-auth-help-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.35rem 0;
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ts-auth-help-link:hover {
+  color: var(--ts-accent);
+  text-decoration: underline;
+}
+
 .ts-settings-body {
   padding: 1rem 1.1rem 1.15rem;
 }
